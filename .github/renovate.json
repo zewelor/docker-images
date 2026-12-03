@@ -1,6 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["workarounds:nodeDockerVersioning", "github>zewelor/renovate-config//presets/k3s-stable", "github>zewelor/renovate-config//presets/annotations"],
+  "extends": [
+    "workarounds:nodeDockerVersioning",
+    "github>zewelor/renovate-config//presets/k3s-stable",
+    "github>zewelor/renovate-config//presets/annotations",
+    "github>zewelor/renovate-config//presets/github-actions"
+  ],
   "enabledManagers": [
     "github-actions",
     "dockerfile",
