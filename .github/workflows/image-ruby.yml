@@ -12,6 +12,7 @@ on:
     paths: &image_paths
       - 'ruby/**'
       - '.github/workflows/image-ruby.yml'
+      - '.github/workflows/reusable-ruby-image.yml'
       - '!ruby/**/*.md'
       - '!ruby/justfile'
   push:

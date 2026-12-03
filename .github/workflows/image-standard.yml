@@ -1,0 +1,26 @@
+name: Build standard images
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: &standard_paths
+      - '.github/workflows/image-standard.yml'
+      - '.github/workflows/reusable-build-image.yml'
+  push:
+    branches:
+      - main
+      - 'renovate/**'
+    paths: *standard_paths
+
+permissions:
+  contents: read
+  packages: write
+  attestations: write
+  id-token: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/image.yml
+    with:
+      standard_only: true
+    secrets: inherit

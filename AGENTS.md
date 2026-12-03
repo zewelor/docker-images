@@ -9,7 +9,7 @@ This repo builds multiarch Docker images for `ghcr.io/zewelor`. Optimize for sim
 - Do not bake secrets into images.
 - Prefer fresh upstream packages and base images over pinned reproducibility.
 - Preserve local-first workflows: `just` should build images locally, and smoke tests should be executable outside CI.
-- Do not make CI routing dynamic. Each image has a thin workflow file; workflow changes are handled by the full rebuild workflow.
+- Keep CI routing explicit with workflow path filters and a static build matrix.
 
 ## Image Defaults
 
@@ -79,8 +79,8 @@ Reusable workflows build the local test image, call the smoke script with the te
 CI is intentionally explicit:
 
 - `.github/workflows/image-<name>.yml` watches that image directory and its own workflow file, excluding Markdown and the image-local `justfile`, then calls the right reusable workflow.
-- `.github/workflows/image.yml` is the full rebuild workflow. It runs on manual dispatch, weekly schedule, and changes to `image.yml`, `reusable-*.yml` or `droast.toml`.
-- Shared workflow changes must not trigger every per-image workflow; `image.yml` covers them. Dedicated workflow changes rebuild only their own image.
+- Changes to `reusable-ruby-image.yml` run the Ruby workflow. Changes to `reusable-build-image.yml` or `image-standard.yml` run the standard matrix through `image-standard.yml`.
+- `.github/workflows/image.yml` rebuilds all images on manual dispatch, the weekly schedule, and changes to `image.yml` or `droast.toml`.
 - Reusable workflows own lint, smoke, build, publish, retrying registry login, OCI labels, and build attestations.
 - Published images must include GitHub build provenance attestations.
 

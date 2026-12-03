@@ -27,14 +27,16 @@ distroless image retains its `nonroot` user.
 
 ## CI behavior
 
-CI uses one thin workflow per image, plus one static full rebuild workflow.
+CI uses thin workflows for image changes and a static matrix for batch rebuilds.
 
 - `.github/workflows/image-<name>.yml` - The per-image workflow. It watches that image directory and its own workflow file, ignoring Markdown and image-local `justfile` edits, then calls the appropriate reusable build/publish workflow.
-- `.github/workflows/image.yml` - The static full rebuild workflow for manual runs, weekly schedules, and changes to `image.yml`, `reusable-*.yml` or the shared `droast.toml` lint configuration.
-- `.github/workflows/reusable-build-image.yml` - The shared lint, smoke, build, tag, publish, and attestation logic for standard Docker images. It relies directly on Dockerfile defaults and publishes latest and sha tags.
+- `.github/workflows/image.yml` - The full rebuild workflow for manual runs, the weekly schedule, and changes to `image.yml` or the shared `droast.toml` lint configuration.
+- `.github/workflows/image-standard.yml` - Changes to this workflow or `reusable-build-image.yml` run the standard image matrix from `image.yml`.
+- `.github/workflows/reusable-build-image.yml` - The shared lint, smoke, build, tag, publish, and attestation logic for standard Docker images. Builds use the Dockerfile defaults.
 - `.github/workflows/reusable-ruby-image.yml` - The shared lint, smoke, build, tag, publish, and attestation logic for Ruby-based images.
 
-Changes to a dedicated `image-<name>.yml` rebuild only its image. Shared workflow changes are handled by the full rebuild instead of triggering every dedicated workflow. A commit changing both shared and image-specific inputs can trigger both paths.
+A commit changing both batch and per-image inputs can trigger both workflows for
+the affected image.
 
 Renovate branches run lint, build, and smoke checks on `push` so branch automerge
 can work before any PR is created. PR jobs are skipped only when the PR comes
@@ -47,20 +49,52 @@ Manual verification remains available on any ref. Re-running an existing run
 retains its original commit; update the branch first when verification against
 the latest `main` is needed.
 
-Reusable workflows serialize publication per image across both paths. Active runs
-finish; the newest pending run replaces any older pending run. Different images
-can still build in parallel, and non-publishing runs use separate locks per ref.
+Reusable workflows serialize publication per image across all callers. Active runs
+finish, and up to 100 runs can wait per image. Different images can still build
+in parallel, and non-publishing runs use separate queues per ref.
 
-Publishing runs lint and smoke tests before pushing the image with its tags,
+Publishing runs lint and smoke tests before pushing the image with its tags
+(with BuildKit inline provenance disabled to avoid duplicate attestations),
 then generates GitHub build provenance for the pushed digest. An attestation
 failure fails the workflow; the pushed image and tags remain available.
-Only runs on `main` publish, including manual runs. Manual runs on other refs
-verify the build without publishing. Retry a failed current run normally; to
-rebuild after newer commits, start a new manual run from `main` instead of
-rerunning a historical run. Serialization does not guarantee commit order for
-moving tags such as `latest`.
+Publication requires the run's commit to match the current tip of `main` when
+checked under the image's lock before the push; if `main` has moved on, the
+check fails before pushing (`exit 1`) instead of silently skipping. Each Ruby
+variant checks independently, so a newer commit between variants fails the
+distroless job before it pushes. Manual runs on other refs verify the build. To
+recover or rebuild from a newer `main` commit, start a manual `workflow_dispatch`
+run on `main` or wait for the next weekly rebuild.
 
-Ruby's slim SHA tag is `<sha>` and its distroless SHA tag is `<sha>-distroless`.
+### Published tags
+
+Standard images publish `latest` and the full Git commit SHA. Codex and Hermes
+also publish the upstream component version from their Dockerfiles as a moving
+alias, for example `0.167.0` or `v0.23.1`. GitOps pins digests using these aliases.
+
+Ruby publishes `latest-slim` and `latest-<debian-codename>-distroless`, plus the
+full commit SHA for slim and `<sha>-distroless` for distroless. It also updates
+the upstream Ruby version aliases `<ruby-version>-slim` and
+`<ruby-version>-<debian-codename>-distroless`. `ruby_base`, `ps_events`, and
+`dottales` pin digests using these aliases. `dottales` also reads the Ruby
+version from the slim tag in its Dockerfile to set up CI.
+
+This repository publishes images without creating project releases. Rebuilds
+can move the version aliases and commit SHA tags because they pull current base
+images and packages. Pin the image digest for a reproducible reference.
+
+### Ruby rebuilds
+
+Both variants build when a qualifying push changes `ruby/**` (excluding Markdown
+and `ruby/justfile`), `image-ruby.yml`, or `reusable-ruby-image.yml`. The full
+workflow also builds them when `image.yml` or `droast.toml` changes, and every
+Sunday at 00:00 UTC. Either workflow can be dispatched manually on `main` to
+refresh both variants.
+
+Each Ruby run looks up the latest stable upstream Ruby release and uses the
+Debian codename from `ruby/Dockerfile`. These runs pick up upstream releases.
+If a newer `main` commit causes a variant to fail the freshness check before
+publication, start a manual `workflow_dispatch` run on `main` or wait for the
+next weekly rebuild to refresh both variants.
 
 ## Local workflow checks
 

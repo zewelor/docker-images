@@ -1,6 +1,11 @@
 name: Build all images
 
 on:
+  workflow_call:
+    inputs:
+      standard_only:
+        description: Build only the standard images
+        type: boolean
   workflow_dispatch:
     inputs:
       use_cache:
@@ -11,7 +16,6 @@ on:
     types: [opened, synchronize, reopened]
     paths: &workflow_paths
       - '.github/workflows/image.yml'
-      - '.github/workflows/reusable-*.yml'
       - 'droast.toml'
   push:
     branches:
@@ -65,11 +69,12 @@ jobs:
     name: Build ruby
     # Bot-triggered Renovate PR checks already run on push for branch automerge.
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       !(github.event.pull_request.user.login == 'renovate[bot]' &&
-         github.triggering_actor == 'renovate[bot]' &&
-         startsWith(github.head_ref, 'renovate/')))
+      !inputs.standard_only &&
+      (github.event_name != 'pull_request' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        !(github.event.pull_request.user.login == 'renovate[bot]' &&
+          github.triggering_actor == 'renovate[bot]' &&
+          startsWith(github.head_ref, 'renovate/'))))
     uses: ./.github/workflows/reusable-ruby-image.yml
     with:
       publish: ${{ github.ref == 'refs/heads/main' }}

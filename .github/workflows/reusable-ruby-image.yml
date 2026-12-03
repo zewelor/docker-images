@@ -24,6 +24,7 @@ permissions: {}
 # Hold one lock across both Ruby variants, shared by all callers.
 concurrency:
   group: image-ruby-${{ inputs.publish && 'publish' || github.ref }}
+  queue: max
   cancel-in-progress: false
 
 env:
@@ -158,12 +159,37 @@ jobs:
           max_attempts: 3
           command: |
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+      - name: Check current main for publication
+        id: main-tip
+        shell: bash
+        run: &check_main_tip |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::notice::Skipping publication for $GITHUB_REF because it is outside refs/heads/main."
+            exit 0
+          fi
+          if ! main_sha=$(
+            git ls-remote --refs origin refs/heads/main |
+              awk '$2 == "refs/heads/main" { print $1 }'
+          ) || [[ -z "$main_sha" ]]; then
+            echo "::error::Unable to read refs/heads/main from origin."
+            exit 1
+          fi
+          if [[ "$GITHUB_SHA" == "$main_sha" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Commit ${GITHUB_SHA} is behind refs/heads/main (${main_sha}); start a manual workflow_dispatch run on main (or wait for the weekly rebuild) to recover publication."
+            exit 1
+          fi
       - name: Build and push
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
         id: docker_build
         uses: docker/build-push-action@v7
         with:
           pull: true
           push: ${{ inputs.publish }}
+          # Provenance is published separately via actions/attest-build-provenance below.
+          provenance: false
           context: ruby/
           target: base
           build-args: |
@@ -174,7 +200,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           tags: ${{ steps.meta.outputs.tags }}
       - name: Generate build attestation
-        if: ${{ inputs.publish }}
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/ruby
@@ -219,12 +245,20 @@ jobs:
           max_attempts: 3
           command: |
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+      # This job can be rerun independently of the slim build.
+      - name: Check current main for publication
+        id: main-tip
+        shell: bash
+        run: *check_main_tip
       - name: Build and push
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
         id: docker_build
         uses: docker/build-push-action@v7
         with:
           pull: true
           push: ${{ inputs.publish }}
+          # Provenance is published separately via actions/attest-build-provenance below.
+          provenance: false
           context: ruby/
           target: distroless
           build-args: |
@@ -238,7 +272,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           tags: ${{ steps.meta.outputs.tags }}
       - name: Generate build attestation
-        if: ${{ inputs.publish }}
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/ruby

@@ -1,0 +1,5 @@
+paths:
+  '.github/workflows/reusable-{build-image,ruby-image}.yml':
+    ignore:
+      # GitHub supports concurrency.queue. Remove this after rhysd/actionlint#746.
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
