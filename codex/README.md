@@ -2,7 +2,7 @@
 
 For ChatGPT desktop connections over SSH. Official Python slim base,
 native Codex, Python with pip and venv, Node.js with npm/npx, curl,
-Dropbear, Git, OpenSSH client, tmux, kubectl and Herdr. Runs as UID/GID `1000:1000`
+Dropbear, Git, OpenSSH client, kubectl and Herdr. Runs as UID/GID `1000:1000`
 with Bash as the login shell. Dropbear accepts keys only on port `2222`.
 
 Tool versions and base image tags are defined in the [Dockerfile](Dockerfile).
@@ -61,22 +61,9 @@ The desktop starts `codex app-server` over SSH; no separate service or port is
 needed. For terminal use, run `codex --no-daemon`. The managed daemon requires
 process-tracking tools omitted from this image.
 
-For a terminal session that keeps running after SSH disconnects:
-
-```bash
-tmux new -As codex 'codex --no-daemon'
-```
-
-The system config in `/etc/tmux.conf` uses **Ctrl+A** as the prefix.
-Press **Ctrl+A twice** to return to the previous window.
-Detach with **Ctrl+A, then D** before leaving SSH. Reconnect with
-`tmux attach -t codex`. The session also survives an unexpected SSH disconnect;
-replacing or restarting the container ends its processes.
-
-Alternatively, run `herdr` over an interactive SSH connection to manage persistent
-workspaces. Herdr starts its server on demand; the
-image does not start it alongside Dropbear. Its processes survive SSH disconnects,
-but end when the container stops, like tmux.
+Run `herdr` over an interactive SSH connection to manage terminal workspaces.
+Herdr starts its server on demand. Its processes survive SSH disconnects and
+end when the container stops.
 
 ## Runtime setup
 
@@ -187,8 +174,7 @@ access restrictions, the Bash login shell, Python/pip/venv, curl and Node/npm/np
 SSH, kubectl client startup over SSH, app-server commands and code-mode execution over SSH, plus home/state/host-key
 persistence across replacement, filtered TCP probes, startup errors and shutdown
 with an active SSH session. It installs a local npm package and runs its CLI with
-npx as UID 1000, without registry access. It also checks that a tmux job survives
-an SSH disconnect, reattachment, the Ctrl+A window shortcut and keyboard detach.
+npx as UID 1000, without registry access.
 Herdr's CLI and retirement of the previously bundled plugins are checked on a
 pre-populated home volume, including preservation of a disabled user plugin and
 plugin settings, and a read-only mounted `config.toml`. Test resources are cleaned up.

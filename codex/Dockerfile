@@ -56,7 +56,7 @@ FROM python:3-slim-trixie
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl dropbear-bin git libatomic1 libstdc++6 openssh-client tmux \
+        ca-certificates curl dropbear-bin git libatomic1 libstdc++6 openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=download /opt/codex /opt/codex
@@ -77,7 +77,6 @@ RUN useradd --create-home --uid 1000 --user-group --shell /bin/bash codex \
 
 COPY --chmod=755 dropbear-entrypoint.sh /usr/local/bin/dropbear-entrypoint
 COPY --chmod=755 entrypoint.sh /usr/local/bin/codex-entrypoint
-COPY tmux.conf /etc/tmux.conf
 
 ENV HOME=/home/codex \
     SHELL=/bin/bash
