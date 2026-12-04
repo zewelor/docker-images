@@ -1,3 +1,4 @@
+ARG SOURCE_DATE_EPOCH=0
 ARG ALPINE_VERSION=3.24
 
 # Build stage - has apk for installing packages and collecting runtime deps

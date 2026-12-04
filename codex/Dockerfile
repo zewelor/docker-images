@@ -1,3 +1,6 @@
+# Use a fixed build epoch across local builds and CI.
+ARG SOURCE_DATE_EPOCH=0
+
 FROM node:26-trixie-slim AS node
 
 FROM debian:trixie-slim AS download
@@ -53,11 +56,13 @@ FROM python:3-slim-trixie
 
 # Package versions intentionally track Debian updates.
 # Copied Node needs libstdc++ and, on arm64, libatomic.
+# Drop install logs and the regenerable ldconfig aux-cache for stable rebuilds.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates curl dropbear-bin git libatomic1 libstdc++6 openssh-client \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
 COPY --from=download /opt/codex /opt/codex
 COPY --from=download /usr/local/bin/kubectl /usr/local/bin/kubectl
@@ -65,6 +70,8 @@ COPY --from=download /usr/local/bin/herdr /usr/local/bin/herdr
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 
+# Pass the build epoch through to useradd for a stable shadow entry.
+ARG SOURCE_DATE_EPOCH
 RUN useradd --create-home --uid 1000 --user-group --shell /bin/bash codex \
     && mkdir -p /home/codex/.ssh /home/codex/.codex /etc/dropbear \
     && chmod 700 /home/codex/.ssh /etc/dropbear \

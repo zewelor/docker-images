@@ -163,14 +163,17 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           pull: true
-          push: ${{ inputs.publish }}
           # Provenance is published separately via actions/attest-build-provenance below.
           provenance: false
+          outputs: type=image,push=${{ inputs.publish }},oci-mediatypes=true,rewrite-timestamp=true
           context: ${{ inputs.image_name }}/
           cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', inputs.image_name) || '' }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
           platforms: linux/amd64,linux/arm64
-          labels: ${{ steps.meta.outputs.labels }}
+          # Keep the source link and version in the image. Revision stays in the SHA tag and provenance.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            ${{ steps.get_version.outputs.version != '' && format('org.opencontainers.image.version={0}', steps.get_version.outputs.version) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
       - name: Generate build attestation
         if: ${{ steps.main-tip.outputs.current == 'true' }}

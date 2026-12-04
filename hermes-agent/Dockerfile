@@ -1,3 +1,5 @@
+ARG SOURCE_DATE_EPOCH=0
+
 # renovate: datasource=docker depName=nousresearch/hermes-agent
 ARG HERMES_AGENT_VERSION=v0.23.3
 # renovate: datasource=github-releases depName=jqlang/jq
@@ -47,7 +49,9 @@ RUN set -eux; \
 # Final stage - copy verified binaries into clean upstream base image
 FROM nousresearch/hermes-agent:${HERMES_AGENT_VERSION}
 
-RUN --mount=type=bind,from=builder,source=/tmp/hermes-deb/dumb-init.deb,target=/tmp/dumb-init.deb dpkg -i /tmp/dumb-init.deb
+# Keep dpkg's timestamped install log out of the image layer.
+RUN --mount=type=bind,from=builder,source=/tmp/hermes-deb/dumb-init.deb,target=/tmp/dumb-init.deb \
+    dpkg --log=/dev/null -i /tmp/dumb-init.deb
 
 COPY --from=builder /usr/local/bin/kubectl /usr/local/bin/kubectl
 COPY --from=builder /usr/local/bin/jq /usr/local/bin/jq
