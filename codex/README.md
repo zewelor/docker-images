@@ -171,7 +171,8 @@ cd codex && just
 
 Smoke requires Docker, `ssh-keygen` and Python 3 on the test host. It checks SSH
 access restrictions, the Bash login shell, Python/pip/venv, curl and Node/npm/npx over
-SSH, kubectl client startup over SSH, app-server commands and code-mode execution over SSH, plus home/state/host-key
+SSH, kubectl client startup, app-server command execution and
+`codex-code-mode-host --help` over SSH. It also checks home/state/host-key
 persistence across replacement, filtered TCP probes, startup errors and shutdown
 with an active SSH session. It installs a local npm package and runs its CLI with
 npx as UID 1000, without registry access.
