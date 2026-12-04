@@ -6,6 +6,7 @@
 # so the distroless stage would silently drift to the next stable release.
 ARG RUBY_VERSION=4.0.10-slim-trixie
 ARG DISTROLESS_DEBIAN_VERSION=13
+ARG SOURCE_DATE_EPOCH=0
 FROM ruby:${RUBY_VERSION} AS base
 
 ARG RUNTIME_PACKAGES="catatonit libjemalloc2"
@@ -14,16 +15,18 @@ ENV BUNDLE_VERSION=system \
     LD_PRELOAD="libjemalloc.so.2"
 
 # Create app user
+ARG SOURCE_DATE_EPOCH
 RUN groupadd --gid 1000 app && \
     useradd -l --uid 1000 -g app -s /bin/bash --create-home app
 
-# Install runtime packages and clean up
+# Drop timestamped install logs and the regenerable ldconfig aux-cache.
 # hadolint ignore=DL3008
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     $RUNTIME_PACKAGES && \
     apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
 WORKDIR /
 

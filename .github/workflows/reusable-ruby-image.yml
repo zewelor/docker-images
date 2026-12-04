@@ -187,9 +187,9 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           pull: true
-          push: ${{ inputs.publish }}
           # Provenance is published separately via actions/attest-build-provenance below.
           provenance: false
+          outputs: &publish_output type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
           context: ruby/
           target: base
           build-args: |
@@ -197,7 +197,10 @@ jobs:
           cache-from: ${{ inputs.use_cache && 'type=gha,scope=ruby' || '' }}
           cache-to: type=gha,mode=max,scope=ruby
           platforms: linux/amd64,linux/arm64
-          labels: ${{ steps.meta.outputs.labels }}
+          # Keep the source link and version in the image. Revision stays in the SHA tag and provenance.
+          labels: &publish_labels |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.latest-ruby.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
       - name: Generate build attestation
         if: ${{ steps.main-tip.outputs.current == 'true' }}
@@ -256,9 +259,9 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           pull: true
-          push: ${{ inputs.publish }}
           # Provenance is published separately via actions/attest-build-provenance below.
           provenance: false
+          outputs: *publish_output
           context: ruby/
           target: distroless
           build-args: |
@@ -269,7 +272,7 @@ jobs:
             ${{ inputs.use_cache && 'type=gha,scope=ruby-distroless' || '' }}
           cache-to: type=gha,mode=max,scope=ruby-distroless
           platforms: linux/amd64,linux/arm64
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: *publish_labels
           tags: ${{ steps.meta.outputs.tags }}
       - name: Generate build attestation
         if: ${{ steps.main-tip.outputs.current == 'true' }}
