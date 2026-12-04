@@ -6,11 +6,11 @@ FROM node:26-trixie-slim AS node
 FROM debian:trixie-slim AS download
 
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>\d+\.\d+\.\d+)$
-ARG CODEX_VERSION=0.167.0
+ARG CODEX_VERSION=0.172.0
 # renovate: datasource=github-releases depName=herdrdev/herdr
 ARG HERDR_VERSION=0.9.5
 # renovate: datasource=custom.k3sStable depName=k3s-io/k3s versioning=semver extractVersion=^v(?<version>\d+\.\d+\.\d+)\+k3s\d+$
-ARG KUBECTL_VERSION=1.37.2
+ARG KUBECTL_VERSION=1.37.3
 ARG TARGETARCH
 
 # Package versions intentionally track Debian updates.
