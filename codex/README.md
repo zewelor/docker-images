@@ -2,7 +2,7 @@
 
 For ChatGPT desktop connections over SSH. Official Python slim base,
 native Codex, Python with pip and venv, Node.js with npm/npx, curl,
-Dropbear, Git, OpenSSH client, kubectl and Herdr. Runs as UID/GID `1000:1000`
+Dropbear, Git, OpenSSH client, kubectl and Herdr Core. Runs as UID/GID `1000:1000`
 with Bash as the login shell. Dropbear accepts keys only on port `2222`.
 
 Tool versions and base image tags are defined in the [Dockerfile](Dockerfile).
@@ -14,7 +14,7 @@ wrapper forwards shutdown signals and drains logs before returning the server st
 ## Automatic updates
 
 [Renovate](../.github/renovate.json) groups all dependencies declared in this image's
-[Dockerfile](Dockerfile) into one update branch, including Codex, Herdr,
+[Dockerfile](Dockerfile) into one update branch, including Codex, Herdr Core,
 kubectl and base images. New branches are created only
 on the 1st and 15th of each month in Europe/Lisbon: windows are 14–17 days apart.
 Existing branches can be updated and automerged outside those windows once checks pass.
@@ -46,8 +46,9 @@ versions from the Dockerfile rather than fetching the latest tool releases at st
   The runtime stays on Python slim. Node development headers and Yarn are omitted.
 - Python is available as both `python` and `python3`. Create project environments
   with `python -m venv .venv` and install dependencies with `.venv/bin/pip`.
-- Herdr is downloaded from its official Linux release for each architecture.
-  The image does not bundle any Herdr plugins.
+- `HERDR_CORE_VERSION` tracks upstream GitHub tags through Renovate. The build
+  downloads the Linux archive for its architecture from the versioned release
+  manifest and verifies its SHA-256 checksum. The CLI is available as `hc`.
 - `KUBECTL_VERSION` tracks the Kubernetes version in K3s's `stable` channel through
   Renovate's `custom.k3sStable` datasource, using the same channel API as the Ansible
   repository. The `v` prefix and `+k3sN` suffix are removed for the upstream kubectl
@@ -61,9 +62,12 @@ The desktop starts `codex app-server` over SSH; no separate service or port is
 needed. For terminal use, run `codex --no-daemon`. The managed daemon requires
 process-tracking tools omitted from this image.
 
-Run `herdr` over an interactive SSH connection to manage terminal workspaces.
-Herdr starts its server on demand. Its processes survive SSH disconnects and
-end when the container stops.
+Over SSH, run `hc run --bg --name work` to start a shell, `hc ls` to list
+terminals and `hc attach work` to reattach. When SSH is enabled, the entrypoint
+starts Herdr Core with the container environment so its terminals can use the
+MCP credential. Its processes survive SSH disconnects and end when the container
+stops. If the core is stopped, run `hc server start` from SSH before launching
+terminals to pick up the SSH environment.
 
 ## Runtime setup
 
@@ -118,18 +122,8 @@ SSH passes the container environment to authenticated sessions, including an opt
 MCP credential. Treat SSH users as having the container's application identity and do not print
 the environment or token during validation. The runtime owns the listener exposure and credentials.
 
-The entrypoint unregisters the retired bundled Auto Title and reviewr plugins from
-existing homes without deleting their settings. Other plugin registrations and
-user settings are preserved.
-
-Herdr's registry and runtime data stay in the writable home. For externally
-managed settings, mount `/etc/herdr/config.toml` as a single read-only file and
-set `HERDR_CONFIG_PATH=/etc/herdr/config.toml` in the runtime configuration.
-This keeps mount-created parent directories outside home, where Herdr needs write access.
-
-The override is optional and is not set by the image. When it is unset, Herdr
-continues reading `/home/codex/.config/herdr/config.toml`. No host plugin settings
-are copied into the image.
+Herdr Core reads `/home/codex/.config/herdr-core/config.toml` by default.
+Existing Herdr TUI settings, plugin files and sessions are separate from Herdr Core.
 
 When the container runtime supplies isolation, set `~/.codex/config.toml`:
 
@@ -176,9 +170,9 @@ SSH, kubectl client startup, app-server command execution and
 persistence across replacement, filtered TCP probes, startup errors and shutdown
 with an active SSH session. It installs a local npm package and runs its CLI with
 npx as UID 1000, without registry access.
-Herdr's CLI and retirement of the previously bundled plugins are checked on a
-pre-populated home volume, including preservation of a disabled user plugin and
-plugin settings, and a read-only mounted `config.toml`. Test resources are cleaned up.
+It checks access to the synthetic MCP credential in a Herdr Core terminal and
+verifies that a terminal stays available after reconnecting over SSH. Test
+resources are cleaned up.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI publishes amd64/arm64
 images with version, commit-SHA and `latest` tags after smoke passes, with build

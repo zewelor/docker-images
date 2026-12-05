@@ -47,16 +47,6 @@ if [[ "$ssh_enabled" == true ]]; then
     chmod 600 "$host_key"
 fi
 
-# Remove retired bundled plugins from persistent homes, preserving their settings.
-retired_plugins="$(herdr plugin list --json | python3 -c '
-import json, sys
-plugins = json.load(sys.stdin)["result"]["plugins"]
-retired = {"herdr.auto-title", "persiyanov.reviewr"}
-print("\n".join(plugin["plugin_id"] for plugin in plugins if plugin["plugin_id"] in retired))
-')"
-while IFS= read -r plugin; do
-    [[ -z "$plugin" ]] || herdr plugin uninstall "$plugin"
-done <<< "$retired_plugins"
 cd "$HOME"
 
 remote_pid=
@@ -75,6 +65,8 @@ trap 'stop' EXIT
 trap 'exit 0' TERM INT
 pids=()
 if [[ "$ssh_enabled" == true ]]; then
+    # An explicit start passes the container environment to Herdr Core terminals.
+    hc server start >/dev/null || echo 'ERROR: Herdr Core failed to start. Retry hc server start over SSH.' >&2
     /usr/local/bin/dropbear-entrypoint -F -E -e -s -w -r "$host_key" -p "${SSH_LISTEN-2222}" &
     ssh_pid=$!
     pids+=("$ssh_pid")

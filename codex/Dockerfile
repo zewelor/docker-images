@@ -7,8 +7,8 @@ FROM debian:trixie-slim AS download
 
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>\d+\.\d+\.\d+)$
 ARG CODEX_VERSION=0.172.0
-# renovate: datasource=github-releases depName=herdrdev/herdr
-ARG HERDR_VERSION=0.9.5
+# renovate: datasource=github-tags depName=herdrdev/herdr-core extractVersion=^v(?<version>\d+\.\d+\.\d+)$
+ARG HERDR_CORE_VERSION=0.1.23
 # renovate: datasource=custom.k3sStable depName=k3s-io/k3s versioning=semver extractVersion=^v(?<version>\d+\.\d+\.\d+)\+k3s\d+$
 ARG KUBECTL_VERSION=1.37.3
 ARG TARGETARCH
@@ -16,7 +16,7 @@ ARG TARGETARCH
 # Package versions intentionally track Debian updates.
 # hadolint ignore=DL3008
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl jq \
     && rm -rf /var/lib/apt/lists/*
 
 RUN set -eu; \
@@ -48,9 +48,14 @@ RUN set -eu; \
         arm64) arch=aarch64 ;; \
         *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL --retry 3 -o /usr/local/bin/herdr \
-        "https://github.com/herdrdev/herdr/releases/download/v${HERDR_VERSION}/herdr-linux-${arch}"; \
-    chmod +x /usr/local/bin/herdr
+    curl -fsSL --retry 3 -o /tmp/herdr-core.json \
+        "https://releases.herdr.dev/core/${HERDR_CORE_VERSION}/manifest.json"; \
+    url="$(jq -er --arg target "linux-${arch}" '.targets[$target].url' /tmp/herdr-core.json)"; \
+    sha256="$(jq -er --arg target "linux-${arch}" '.targets[$target].sha256' /tmp/herdr-core.json)"; \
+    curl -fsSL --retry 3 -o /tmp/herdr-core.tar.gz "$url"; \
+    printf '%s  /tmp/herdr-core.tar.gz\n' "$sha256" > /tmp/herdr-core.sha256; \
+    sha256sum -c /tmp/herdr-core.sha256; \
+    tar -xzf /tmp/herdr-core.tar.gz -C /usr/local/bin herdr-core
 
 FROM python:3-slim-trixie
 
@@ -66,7 +71,7 @@ RUN apt-get update \
 
 COPY --from=download /opt/codex /opt/codex
 COPY --from=download /usr/local/bin/kubectl /usr/local/bin/kubectl
-COPY --from=download /usr/local/bin/herdr /usr/local/bin/herdr
+COPY --from=download /usr/local/bin/herdr-core /usr/local/bin/herdr-core
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 
@@ -79,6 +84,7 @@ RUN useradd --create-home --uid 1000 --user-group --shell /bin/bash codex \
     && ln -s /opt/codex/bin/codex /usr/local/bin/codex \
     && ln -s /opt/codex/bin/codex-code-mode-host /usr/local/bin/codex-code-mode-host \
     && ln -s /opt/codex/codex-path/rg /usr/local/bin/rg \
+    && ln -s herdr-core /usr/local/bin/hc \
     && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 

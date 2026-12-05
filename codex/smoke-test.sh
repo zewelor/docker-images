@@ -26,8 +26,7 @@ docker run --rm --network none "$image_tag" cat /usr/local/bin/codex-entrypoint 
 python3 "$(dirname "$0")/entrypoint-test.py" "$test_dir/entrypoint.sh"
 docker run --rm --network none "$image_tag" codex --version
 docker run --rm --network none "$image_tag" codex remote-control --no-daemon --help >/dev/null
-docker run --rm --network none "$image_tag" herdr --version
-docker run --rm --network none "$image_tag" test ! -e /opt/herdr/plugins
+docker run --rm --network none "$image_tag" hc --version
 
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/client"
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/untrusted"
@@ -39,36 +38,18 @@ host_keys_volume="$(docker volume create)"
 docker run --rm --network none --user 0:0 \
     --mount "type=volume,src=$home_volume,dst=/home,volume-nocopy" \
     "$image_tag" sh -ec '
-    mkdir -p /home/codex/.codex \
-        /home/codex/.config/herdr/plugins/config/persiyanov.reviewr \
-        /home/codex/.config/herdr-auto-title \
-        /home/codex/smoke-plugin /home/codex/old-auto-title /home/codex/old-reviewr
-    printf "%s\n" preserved > /home/codex/.config/herdr/plugins/config/persiyanov.reviewr/smoke-settings
-    printf "%s\n" preserved > /home/codex/.config/herdr-auto-title/config.env
-    printf "%s\n" "id = \"smoke.user\"" "name = \"User plugin\"" \
-        "version = \"0.1.0\"" "min_herdr_version = \"0.9.5\"" > /home/codex/smoke-plugin/herdr-plugin.toml
-    printf "%s\n" "id = \"herdr.auto-title\"" "name = \"Old Auto Title\"" \
-        "version = \"0.1.0\"" "min_herdr_version = \"0.9.5\"" > /home/codex/old-auto-title/herdr-plugin.toml
-    printf "%s\n" "id = \"persiyanov.reviewr\"" "name = \"Old reviewr\"" \
-        "version = \"0.1.0\"" "min_herdr_version = \"0.9.5\"" > /home/codex/old-reviewr/herdr-plugin.toml
+    mkdir -p /home/codex/.codex
     chown -R 1000:1000 /home/codex
     chmod 700 /home/codex
     mkdir -m 755 /home/codex/.ssh'
-docker run --rm --network none --mount "type=volume,src=$home_volume,dst=/home,volume-nocopy" \
-    "$image_tag" sh -ec 'herdr plugin link /home/codex/smoke-plugin --disabled; herdr plugin link /home/codex/old-auto-title --disabled; herdr plugin link /home/codex/old-reviewr; rm -rf /home/codex/old-auto-title /home/codex/old-reviewr'
-printf '%s\n' '[ui]' 'prompt_new_tab_name = false' > "$test_dir/herdr-config.toml"
-chmod 644 "$test_dir/herdr-config.toml"
-
 start_server() {
     local ssh_mount="${1:-type=bind,src=$test_dir/client.pub,dst=/home/codex/.ssh/authorized_keys,readonly}"
     container="$(docker run -d --network none --read-only --tmpfs /tmp:mode=1777 --cap-drop ALL \
         --security-opt no-new-privileges \
-        --env HERDR_CONFIG_PATH=/etc/herdr/config.toml \
         --env MCP_AUTH_TOKEN=synthetic-mcp-token \
         --mount "type=volume,src=$home_volume,dst=/home,volume-nocopy" \
         --mount "type=volume,src=$host_keys_volume,dst=/etc/dropbear" \
         --mount "$ssh_mount" \
-        --mount "type=bind,src=$test_dir/herdr-config.toml,dst=/etc/herdr/config.toml,readonly" \
         "$image_tag")"
     docker exec -i "$container" sh -c 'umask 077; cat > /tmp/client-key' < "$test_dir/client"
     for ((attempt = 0; attempt < 30; attempt++)); do
@@ -102,31 +83,19 @@ ssh_command 'set -eu; test -n "${BASH_VERSION:-}"; test "$SHELL" = /bin/bash; ba
 # shellcheck disable=SC2016
 ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; python --version; python3 --version; python -m pip --version; curl --version; node --version; npm --version; npx --version; kubectl version --client'
 
-check_herdr_plugins() {
-python3 - "$container" <<'PY'
+# shellcheck disable=SC2016
+ssh_command 'hc run -- bash -c "test \"\$MCP_AUTH_TOKEN\" = synthetic-mcp-token"'
+echo 'PASS: synthetic MCP credential inherited in a Herdr Core terminal'
+ssh_command 'hc run --bg --name codex-smoke sleep 120'
+ssh_command 'hc get codex-smoke' | python3 -c '
 import json
-import subprocess
 import sys
 
-ssh = ["docker", "exec", sys.argv[1], "ssh", "-p", "2222", "-i", "/tmp/client-key",
-       "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-       "-o", "UserKnownHostsFile=/tmp/known_hosts", "codex@127.0.0.1"]
-response = subprocess.check_output(ssh + ["herdr plugin list --json"], text=True)
-plugins = {plugin["plugin_id"]: plugin for plugin in json.loads(response)["result"]["plugins"]}
-assert not plugins["smoke.user"]["enabled"], plugins["smoke.user"]
-assert "persiyanov.reviewr" not in plugins, plugins
-assert "herdr.auto-title" not in plugins, plugins
-print("PASS: retired plugins removed on existing home; user plugin stays disabled")
-PY
-}
-check_herdr_plugins
-# shellcheck disable=SC2016
-ssh_command 'test "$(cat ~/.config/herdr/plugins/config/persiyanov.reviewr/smoke-settings)" = preserved'
-# shellcheck disable=SC2016
-ssh_command 'test "$(cat ~/.config/herdr-auto-title/config.env)" = preserved'
-# shellcheck disable=SC2016
-ssh_command 'cat "$HERDR_CONFIG_PATH"' > "$test_dir/herdr-config-after.toml"
-cmp "$test_dir/herdr-config.toml" "$test_dir/herdr-config-after.toml"
+terminal = json.load(sys.stdin)
+assert terminal["state"] == "live", terminal
+'
+ssh_command 'hc kill codex-smoke'
+echo 'PASS: Herdr Core terminal remains available after reconnecting over SSH'
 
 ssh_command 'set -eu; python -m venv /tmp/python-venv; /tmp/python-venv/bin/python -m pip --version'
 # Install and run a local CLI without registry access, as the SSH user.
@@ -267,11 +236,6 @@ ssh_command 'test "$(stat -c %u:%a ~/.ssh)" = 0:755'
 echo 'PASS: SSH authenticates with a read-only .ssh directory mount'
 # shellcheck disable=SC2016
 ssh_command 'set -eu; test "$(cat ~/project.txt)" = persisted; test "$(cat ~/.codex/smoke-state)" = persisted'
-check_herdr_plugins
-# shellcheck disable=SC2016
-ssh_command 'test "$(cat ~/.config/herdr/plugins/config/persiyanov.reviewr/smoke-settings)" = preserved'
-# shellcheck disable=SC2016
-ssh_command 'test "$(cat ~/.config/herdr-auto-title/config.env)" = preserved'
 test "$host_key" = "$(docker exec "$container" sha256sum /etc/dropbear/dropbear_ed25519_host_key)"
 echo 'PASS: non-root SSH, unauthorized/root login rejection, home/Codex state and host-key persistence'
 
