@@ -1,7 +1,7 @@
 ARG SOURCE_DATE_EPOCH=0
 
 # renovate: datasource=docker depName=nousresearch/hermes-agent
-ARG HERMES_AGENT_VERSION=v0.23.3
+ARG HERMES_AGENT_VERSION=v0.23.5
 # renovate: datasource=github-releases depName=jqlang/jq
 ARG JQ_VERSION=1.8.2
 
