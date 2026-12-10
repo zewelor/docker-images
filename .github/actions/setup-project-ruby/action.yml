@@ -1,0 +1,25 @@
+name: Set up project Ruby
+description: Install the Ruby version declared by the consumer's single-line Dockerfile base image declarations
+inputs:
+  bundler-cache:
+    description: Install and cache the bundle with ruby/setup-ruby
+    default: 'false'
+outputs:
+  ruby-version:
+    description: Ruby version from the Dockerfile
+    value: ${{ steps.version.outputs.value }}
+runs:
+  using: composite
+  steps:
+    - name: Read Ruby version from Dockerfile
+      id: version
+      shell: bash
+      run: |
+        version=$(bash "$GITHUB_ACTION_PATH/read-version.sh" Dockerfile)
+        printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+      with:
+        ruby-version: ${{ steps.version.outputs.value }}
+        bundler-cache: ${{ inputs.bundler-cache }}
