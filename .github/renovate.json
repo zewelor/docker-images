@@ -37,6 +37,12 @@
       "platformAutomerge": false
     },
     {
+      "description": "Keep setup-ruby on v1 so CI can install new Ruby releases",
+      "matchPackageNames": ["ruby/setup-ruby"],
+      "matchFileNames": [".github/actions/setup-project-ruby/action.yml"],
+      "pinDigests": false
+    },
+    {
       "description": "Batch all Codex image dependency updates on the 1st–2nd and 15th–16th of each month",
       "matchFileNames": ["codex/Dockerfile"],
       "groupName": "codex image dependencies",

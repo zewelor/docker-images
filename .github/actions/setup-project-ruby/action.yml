@@ -19,7 +19,7 @@ runs:
         printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
     - name: Set up Ruby
-      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+      uses: ruby/setup-ruby@v1
       with:
         ruby-version: ${{ steps.version.outputs.value }}
         bundler-cache: ${{ inputs.bundler-cache }}
