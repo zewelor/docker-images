@@ -21,8 +21,9 @@
       "customType": "regex",
       "managerFilePatterns": ["/(^|/)Dockerfile$/"],
       "matchStrings": ["ARG ALPINE_VERSION=(?<currentValue>[0-9]+\\.[0-9]+)"],
-      "depNameTemplate": "alpine",
-      "datasourceTemplate": "docker"
+      "depNameTemplate": "dhi.io/alpine-base",
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^(?<version>[0-9]+\\.[0-9]+)-alpine[0-9]+\\.[0-9]+-dev$"
     }
   ],
   "packageRules": [
@@ -68,6 +69,13 @@
         "dhi.io/**"
       ],
       "enabled": false
+    },
+    {
+      "description": "Track the DHI Alpine dev tags used by ALPINE_VERSION",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["dhi.io/alpine-base"],
+      "enabled": true,
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     }
   ]
 }
