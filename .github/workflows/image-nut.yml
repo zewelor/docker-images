@@ -12,6 +12,9 @@ on:
     paths: &image_paths
       - 'nut/**'
       - '.github/workflows/image-nut.yml'
+      - '.github/workflows/reusable-build-image.yml'
+      - '.github/workflows/reusable-verify-image.yml'
+      - 'droast.toml'
       - '!nut/**/*.md'
       - '!nut/justfile'
   push:
@@ -34,6 +37,7 @@ jobs:
     with: &build_inputs
       image_name: nut
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
+      cache_qemu: false
     secrets: &dhi_secrets
       DOCKER_DHI_USERNAME: ${{ secrets.DOCKER_DHI_USERNAME }}
       DOCKER_DHI_TOKEN: ${{ secrets.DOCKER_DHI_TOKEN }}

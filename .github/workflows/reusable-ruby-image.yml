@@ -47,9 +47,11 @@ jobs:
       attestations: write
       id-token: write
     steps:
-      - name: checkout code
+      - &checkout_code
+        name: checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Set up QEMU
+      - &setup_qemu
+        name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
         with:
           # Disable binfmt cache for parallel full rebuilds to avoid cache-key races.
@@ -64,22 +66,25 @@ jobs:
             type=sha,format=long,prefix=
             type=raw,enable=true,priority=200,prefix=,suffix=,value=${{ needs.smoke.outputs.version }}-slim
             type=raw,enable=true,priority=300,prefix=,suffix=,value=latest-slim
-      - name: Set up Docker Buildx
+      - &setup_buildx
+        name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Login to GitHub Container Registry
+      - &ghcr_login
+        name: Login to GitHub Container Registry
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
-        env: &ghcr_env
+        env:
           GHCR_USERNAME: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ github.token }}
-        with: &ghcr_login
+        with:
           timeout_seconds: 30
           max_attempts: 3
           command: |
             printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
-      - name: Check current main for publication
+      - &check_main_tip
+        name: Check current main for publication
         id: main-tip
         shell: bash
-        run: &check_main_tip |
+        run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
             echo "::notice::Skipping publication for $GITHUB_REF because it is outside refs/heads/main."
@@ -119,7 +124,8 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.smoke.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
-      - name: Generate build attestation
+      - &build_attestation
+        name: Generate build attestation
         if: ${{ steps.main-tip.outputs.current == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
@@ -137,13 +143,8 @@ jobs:
       attestations: write
       id-token: write
     steps:
-      - name: checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
-        with:
-          # Disable binfmt cache for parallel full rebuilds to avoid cache-key races.
-          cache-image: ${{ inputs.cache_qemu }}
+      - *checkout_code
+      - *setup_qemu
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
@@ -154,17 +155,10 @@ jobs:
             type=sha,format=long,prefix=,suffix=-distroless
             type=raw,enable=true,priority=200,prefix=,suffix=,value=${{ needs.smoke.outputs.version }}-${{ needs.smoke.outputs.distroless_codename }}-distroless
             type=raw,enable=true,priority=300,prefix=,suffix=,value=latest-${{ needs.smoke.outputs.distroless_codename }}-distroless
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Login to GitHub Container Registry
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
-        env: *ghcr_env
-        with: *ghcr_login
+      - *setup_buildx
+      - *ghcr_login
       # This job can be rerun independently of the slim build.
-      - name: Check current main for publication
-        id: main-tip
-        shell: bash
-        run: *check_main_tip
+      - *check_main_tip
       - name: Build and push
         if: ${{ steps.main-tip.outputs.current == 'true' }}
         id: docker_build
@@ -186,10 +180,4 @@ jobs:
           platforms: linux/amd64,linux/arm64
           labels: *publish_labels
           tags: ${{ steps.meta.outputs.tags }}
-      - name: Generate build attestation
-        if: ${{ steps.main-tip.outputs.current == 'true' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
-        with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/ruby
-          subject-digest: ${{ steps.docker_build.outputs.digest }}
-          push-to-registry: true
+      - *build_attestation

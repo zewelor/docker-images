@@ -76,7 +76,7 @@ Reusable workflows build the local test image, call the smoke script with the te
 
 ## CI Model
 
-Keep path filters and image selection explicit. Each `image-<name>.yml` handles changes to its image and caller, with the existing Markdown and image-local `justfile` exclusions. `image-standard.yml` handles shared standard workflow changes. `image.yml` owns full rebuilds.
+Keep path filters and image selection explicit. Each `image-<name>.yml` handles changes to its image, caller, shared workflow files for its image family, and `droast.toml`, with the existing Markdown and image-local `justfile` exclusions. `image.yml` runs the full matrix on a schedule or by manual dispatch. For matrix changes, dispatch `image.yml` on the change branch to verify the full matrix before merging.
 
 - Use [the Borgmatic caller](.github/workflows/image-borgmatic.yml) as the standard example and [the Ruby caller](.github/workflows/image-ruby.yml) for Ruby. Route same-repository PRs, Renovate branch pushes, and off-main manual runs to the read-only reusable workflow. Skip fork PRs before passing DHI credentials. Pass only the named DHI pull secrets for images that need them.
 - Route trusted pushes, scheduled rebuilds, and manual dispatches on `main` to the publishing wrapper. The publisher must depend on read-only smoke tests for the same image and commit. Preserve the exact-branch check before the write-enabled runner, the per-package lock, the freshness check, and the GitHub build provenance attestation for the published digest.
@@ -89,7 +89,7 @@ When adding a standard image:
 3. Create executable `<name>/smoke-test.sh` with explicit image tag arguments.
 4. Add `<name>/justfile` importing `../common.just`.
 5. Add a thin `.github/workflows/image-<name>.yml` caller.
-6. For images included in shared and full rebuilds, update both static image lists in `image-standard.yml` and `image.yml`.
+6. Add the image to the static matrix in `image.yml`.
 
 For non-standard image families, add or extend a reusable workflow only when the existing Alpine or Ruby reusable workflow does not fit.
 

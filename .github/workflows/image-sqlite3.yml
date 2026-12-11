@@ -12,6 +12,9 @@ on:
     paths: &image_paths
       - 'sqlite3/**'
       - '.github/workflows/image-sqlite3.yml'
+      - '.github/workflows/reusable-build-image.yml'
+      - '.github/workflows/reusable-verify-image.yml'
+      - 'droast.toml'
       - '!sqlite3/**/*.md'
       - '!sqlite3/justfile'
   push:
@@ -34,6 +37,7 @@ jobs:
     with: &build_inputs
       image_name: sqlite3
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
+      cache_qemu: false
     secrets: &dhi_secrets
       DOCKER_DHI_USERNAME: ${{ secrets.DOCKER_DHI_USERNAME }}
       DOCKER_DHI_TOKEN: ${{ secrets.DOCKER_DHI_TOKEN }}

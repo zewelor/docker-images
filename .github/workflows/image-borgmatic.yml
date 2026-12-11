@@ -12,6 +12,9 @@ on:
     paths: &image_paths
       - 'borgmatic/**'
       - '.github/workflows/image-borgmatic.yml'
+      - '.github/workflows/reusable-build-image.yml'
+      - '.github/workflows/reusable-verify-image.yml'
+      - 'droast.toml'
       - '!borgmatic/**/*.md'
       - '!borgmatic/justfile'
   push:
@@ -34,6 +37,7 @@ jobs:
     with: &build_inputs
       image_name: borgmatic
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
+      cache_qemu: false
       needs_dhi_login: true
     secrets: &dhi_secrets
       DOCKER_DHI_USERNAME: ${{ secrets.DOCKER_DHI_USERNAME }}
