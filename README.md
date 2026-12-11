@@ -27,23 +27,9 @@ distroless image retains its `nonroot` user.
 
 ## CI behavior
 
-CI uses thin workflows for image changes and a static matrix for batch rebuilds.
-
-- `.github/workflows/image-<name>.yml` - The per-image workflow. It watches that image directory and its own workflow file, ignoring Markdown and image-local `justfile` edits, then calls the appropriate reusable build/publish workflow.
-- `.github/workflows/image.yml` - The full rebuild workflow for manual runs, the weekly schedule, and changes to `image.yml` or the shared `droast.toml` lint configuration.
-- `.github/workflows/image-standard.yml` - Changes to this workflow or `reusable-build-image.yml` run the standard image matrix from `image.yml`.
-- `.github/workflows/reusable-build-image.yml` - The shared lint, smoke, build, tag, publish, and attestation logic for standard Docker images. Builds use the Dockerfile defaults.
-- `.github/workflows/reusable-ruby-image.yml` - The shared lint, smoke, build, tag, publish, and attestation logic for Ruby-based images.
-
-A commit changing both batch and per-image inputs can trigger both workflows for
-the affected image.
-
-Renovate branches run lint, build, and smoke checks on `push` so branch automerge
-can work before any PR is created. PR jobs are skipped only when the PR comes
-from this repository's `renovate/**` branches, was created by `renovate[bot]`, and
-the run was initiated by `renovate[bot]`. These automated PR runs do not separately
-test the merge result. Human-created PRs and human-triggered PR events still run,
-including updates and reopening of a bot's PR. Fork PR builds remain disabled.
+Use an image's workflow to build that image. Use [Build all images](.github/workflows/image.yml)
+for a manual batch rebuild. It also runs weekly. See the [CI model](AGENTS.md#ci-model)
+for routing and verification rules.
 
 Manual verification remains available on any ref. Re-running an existing run
 retains its original commit; update the branch first when verification against
@@ -84,11 +70,8 @@ images and packages. Pin the image digest for a reproducible reference.
 
 ### Ruby rebuilds
 
-Both variants build when a qualifying push changes `ruby/**` (excluding Markdown
-and `ruby/justfile`), `image-ruby.yml`, or `reusable-ruby-image.yml`. The full
-workflow also builds them when `image.yml` or `droast.toml` changes, and every
-Sunday at 00:00 UTC. Either workflow can be dispatched manually on `main` to
-refresh both variants.
+[Build ruby image](.github/workflows/image-ruby.yml) and [Build all images](.github/workflows/image.yml)
+can each be dispatched on `main` to refresh both Ruby variants.
 
 Each Ruby run looks up the latest stable upstream Ruby release and uses the
 Debian codename from `ruby/Dockerfile`. These runs pick up upstream releases.

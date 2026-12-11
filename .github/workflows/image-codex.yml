@@ -12,6 +12,9 @@ on:
     paths: &image_paths
       - 'codex/**'
       - '.github/workflows/image-codex.yml'
+      - '.github/workflows/reusable-build-image.yml'
+      - '.github/workflows/reusable-verify-image.yml'
+      - 'droast.toml'
       - '!codex/**/*.md'
       - '!codex/justfile'
   push:
@@ -34,6 +37,7 @@ jobs:
     with: &build_inputs
       image_name: codex
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
+      cache_qemu: false
       needs_dhi_login: false
 
   publish:

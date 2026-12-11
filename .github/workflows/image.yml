@@ -7,16 +7,6 @@ on:
         description: Use Docker cache
         type: boolean
         default: true
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths: &workflow_paths
-      - '.github/workflows/image.yml'
-      - 'droast.toml'
-  push:
-    branches:
-      - main
-      - 'renovate/**'
-    paths: *workflow_paths
   schedule:
     - cron: '0 0 * * 0'
 
@@ -26,9 +16,7 @@ jobs:
   verify-standard:
     name: Verify ${{ matrix.image_name }}
     if: &verify_event >-
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name != 'pull_request' && github.ref != 'refs/heads/main')
+      github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     permissions:
       contents: read
     strategy: &standard_matrix
@@ -56,7 +44,7 @@ jobs:
     name: Publish ${{ matrix.image_name }}
     if: &publish_event >-
       github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && !github.event.deleted) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     permissions: &publish_permissions
       contents: read
       packages: write
