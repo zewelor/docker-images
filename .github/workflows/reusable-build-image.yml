@@ -1,4 +1,4 @@
-name: Reusable build image
+name: Reusable publish image
 
 on:
   workflow_call:
@@ -7,11 +7,6 @@ on:
         description: Image directory name
         required: true
         type: string
-      publish:
-        description: Push image to registry
-        required: false
-        default: false
-        type: boolean
       use_cache:
         description: Use Docker cache
         required: false
@@ -27,18 +22,17 @@ on:
         required: false
         default: true
         type: boolean
-      needs_ghcr_login:
-        description: Whether the build pulls private images from ghcr.io and needs registry login before smoke build
+    secrets:
+      DOCKER_DHI_USERNAME:
         required: false
-        default: false
-        type: boolean
-
+      DOCKER_DHI_TOKEN:
+        required: false
 
 permissions: {}
 
 # Share the image lock across callers; let an active publication finish.
 concurrency:
-  group: image-${{ inputs.image_name }}-${{ inputs.publish && 'publish' || github.ref }}
+  group: image-${{ inputs.image_name }}-publish
   queue: max
   cancel-in-progress: false
 
@@ -46,27 +40,28 @@ env:
   DOCKER_BUILD_CHECKS_ANNOTATIONS: false
 
 jobs:
-  docker_lint:
-    name: Lint ${{ inputs.image_name }} Dockerfile
-    runs-on: ubuntu-latest
+  smoke:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && !github.event.deleted) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
-    steps:
-      - name: checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
-        with:
-          dockerfile: ${{ inputs.image_name }}/Dockerfile
-          ignore: DL3018
-      - name: Run droast (Dockerfile linter)
-        uses: immanuwell/dockerfile-roast@aa73c7a170beb780292b63a1d52025ce57092645 # 1.8.0
-        with:
-          files: ${{ inputs.image_name }}/Dockerfile
+    uses: ./.github/workflows/reusable-verify-image.yml
+    with:
+      image_name: ${{ inputs.image_name }}
+      verify_multiarch: false
+      use_cache: ${{ inputs.use_cache }}
+      needs_dhi_login: ${{ inputs.needs_dhi_login }}
+    secrets:
+      DOCKER_DHI_USERNAME: ${{ secrets.DOCKER_DHI_USERNAME }}
+      DOCKER_DHI_TOKEN: ${{ secrets.DOCKER_DHI_TOKEN }}
 
-  build:
-    name: Build ${{ inputs.image_name }}
+  publish:
+    name: Publish ${{ inputs.image_name }}
     runs-on: ubuntu-latest
-    needs: docker_lint
+    timeout-minutes: 360
+    needs: smoke
+    if: ${{ needs.smoke.outputs.is_main == 'true' }}
     permissions:
       contents: read
       packages: write
@@ -78,9 +73,11 @@ jobs:
 
       - name: Extract app version
         id: get_version
+        env:
+          IMAGE_NAME: ${{ inputs.image_name }}
         run: |
-          IMAGE_UPPER=$(echo "${{ inputs.image_name }}" | tr '[:lower:]' '[:upper:]' | tr '-' '_')
-          VERSION=$(grep -iE "ARG ${IMAGE_UPPER}_VERSION=" "${{ inputs.image_name }}/Dockerfile" | cut -d'=' -f2 | tr -d '"'\'' ' || true)
+          IMAGE_UPPER=$(printf '%s\n' "$IMAGE_NAME" | tr '[:lower:]' '[:upper:]' | tr '-' '_')
+          VERSION=$(grep -iE "ARG ${IMAGE_UPPER}_VERSION=" "$IMAGE_NAME/Dockerfile" | cut -d'=' -f2 | tr -d '"'\'' ' || true)
           if [ -n "$VERSION" ]; then
             echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
             echo "Found version: ${VERSION}"
@@ -110,33 +107,26 @@ jobs:
       - name: Login to dhi.io
         if: ${{ inputs.needs_dhi_login }}
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
+        env:
+          DHI_USERNAME: ${{ secrets.DOCKER_DHI_USERNAME }}
+          DHI_TOKEN: ${{ secrets.DOCKER_DHI_TOKEN }}
         with:
           timeout_seconds: 30
           max_attempts: 3
           command: |
-            echo "${{ secrets.DOCKER_DHI_TOKEN }}" | docker login dhi.io -u "${{ secrets.DOCKER_DHI_USERNAME }}" --password-stdin
+            printf '%s\n' "$DHI_TOKEN" | docker login dhi.io -u "$DHI_USERNAME" --password-stdin
       - name: Login to GitHub Container Registry
-        if: ${{ inputs.needs_ghcr_login || inputs.publish }}
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
+        env:
+          GHCR_USERNAME: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ github.token }}
         with:
           timeout_seconds: 30
           max_attempts: 3
           command: |
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
-      - name: Build local image for smoke testing
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          pull: true
-          load: true
-          context: ${{ inputs.image_name }}/
-          tags: test-image:latest
-          cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', inputs.image_name) || '' }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
-      - name: Run smoke test
-        run: ./${{ inputs.image_name }}/smoke-test.sh test-image:latest
+            printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
       - name: Check current main for publication
         id: main-tip
-        if: ${{ inputs.publish }}
         shell: bash
         run: |
           set -euo pipefail
@@ -158,14 +148,14 @@ jobs:
             exit 1
           fi
       - name: Build and push
-        if: ${{ !inputs.publish || steps.main-tip.outputs.current == 'true' }}
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
         id: docker_build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           pull: true
           # Provenance is published separately via actions/attest-build-provenance below.
           provenance: false
-          outputs: type=image,push=${{ inputs.publish }},oci-mediatypes=true,rewrite-timestamp=true
+          outputs: type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
           context: ${{ inputs.image_name }}/
           cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', inputs.image_name) || '' }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}

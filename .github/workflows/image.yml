@@ -1,11 +1,6 @@
 name: Build all images
 
 on:
-  workflow_call:
-    inputs:
-      standard_only:
-        description: Build only the standard images
-        type: boolean
   workflow_dispatch:
     inputs:
       use_cache:
@@ -25,26 +20,18 @@ on:
   schedule:
     - cron: '0 0 * * 0'
 
-permissions:
-  contents: read
-  packages: write
-  attestations: write
-  id-token: write
-
-env:
-  DOCKER_BUILD_CHECKS_ANNOTATIONS: false
+permissions: {}
 
 jobs:
-  standard:
-    name: Build ${{ matrix.image_name }}
-    # Bot-triggered Renovate PR checks already run on push for branch automerge.
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       !(github.event.pull_request.user.login == 'renovate[bot]' &&
-         github.triggering_actor == 'renovate[bot]' &&
-         startsWith(github.head_ref, 'renovate/')))
-    strategy:
+  verify-standard:
+    name: Verify ${{ matrix.image_name }}
+    if: &verify_event >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name != 'pull_request' && github.ref != 'refs/heads/main')
+    permissions:
+      contents: read
+    strategy: &standard_matrix
       fail-fast: false
       matrix:
         image_name:
@@ -55,29 +42,43 @@ jobs:
           - rsync
           - sqlite3
           - tftp
-    uses: ./.github/workflows/reusable-build-image.yml
-    with:
+    uses: ./.github/workflows/reusable-verify-image.yml
+    with: &standard_inputs
       image_name: ${{ matrix.image_name }}
-      publish: ${{ github.ref == 'refs/heads/main' }}
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
       cache_qemu: false
       needs_dhi_login: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' }}
-      needs_ghcr_login: ${{ matrix.image_name == 'hermes-agent' }}
-    secrets: inherit
+    secrets: &dhi_secrets
+      DOCKER_DHI_USERNAME: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' && secrets.DOCKER_DHI_USERNAME || '' }}
+      DOCKER_DHI_TOKEN: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' && secrets.DOCKER_DHI_TOKEN || '' }}
 
-  ruby:
-    name: Build ruby
-    # Bot-triggered Renovate PR checks already run on push for branch automerge.
-    if: >-
-      !inputs.standard_only &&
-      (github.event_name != 'pull_request' ||
-       (github.event.pull_request.head.repo.full_name == github.repository &&
-        !(github.event.pull_request.user.login == 'renovate[bot]' &&
-          github.triggering_actor == 'renovate[bot]' &&
-          startsWith(github.head_ref, 'renovate/'))))
+  publish-standard:
+    name: Publish ${{ matrix.image_name }}
+    if: &publish_event >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && !github.event.deleted) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions: &publish_permissions
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    strategy: *standard_matrix
+    uses: ./.github/workflows/reusable-build-image.yml
+    with: *standard_inputs
+    secrets: *dhi_secrets
+
+  verify-ruby:
+    if: *verify_event
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-verify-ruby-image.yml
+    with:
+      use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
+
+  publish-ruby:
+    if: *publish_event
+    permissions: *publish_permissions
     uses: ./.github/workflows/reusable-ruby-image.yml
     with:
-      publish: ${{ github.ref == 'refs/heads/main' }}
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
       cache_qemu: false
-    secrets: inherit

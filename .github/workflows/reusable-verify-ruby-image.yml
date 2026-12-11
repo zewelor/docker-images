@@ -1,0 +1,133 @@
+name: Reusable verify Ruby image
+
+on:
+  workflow_call:
+    inputs:
+      use_cache:
+        description: Use Docker cache
+        required: false
+        default: true
+        type: boolean
+    outputs:
+      is_main:
+        value: ${{ jobs.latest-ruby.outputs.is_main }}
+      version:
+        value: ${{ jobs.latest-ruby.outputs.version }}
+      distroless_codename:
+        value: ${{ jobs.smoke.outputs.distroless_codename }}
+      distroless_debian_version:
+        value: ${{ jobs.smoke.outputs.distroless_debian_version }}
+
+permissions: {}
+
+concurrency:
+  group: image-ruby-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
+
+env:
+  DOCKER_BUILD_CHECKS_ANNOTATIONS: false
+
+jobs:
+  latest-ruby:
+    name: Discover latest Ruby
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    outputs:
+      version: ${{ steps.fetch_version.outputs.latest_version }}
+      is_main: ${{ steps.publication-ref.outputs.is_main }}
+    steps:
+      - name: Check exact publication ref
+        id: publication-ref
+        shell: bash
+        run: |
+          # GitHub expression comparisons ignore case.
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "is_main=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: fetch_version
+        name: Fetch Latest Stable Ruby Version
+        run: |
+          versions="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 'https://raw.githubusercontent.com/docker-library/ruby/refs/heads/master/versions.json')"
+          echo "Fetched Ruby versions JSON."
+          latest_version=$(echo "$versions" | jq -re '
+            [ to_entries[]
+              | select(.value != null and (.key | test("^[0-9]+(\\.[0-9]+)*$")))
+              | .value.version
+            ]
+            | sort_by(. | split(".") | map(tonumber))
+            | last
+          ')
+          echo "Latest stable Ruby version: $latest_version"
+          echo "latest_version=$latest_version" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: Smoke test ruby
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    needs: latest-ruby
+    permissions:
+      contents: read
+    outputs:
+      distroless_debian_version: ${{ steps.fetch-debian-version.outputs.distroless_debian_version }}
+      distroless_codename: ${{ steps.extract-codename.outputs.codename }}
+    steps:
+      - name: checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          ignore: DL3018
+          dockerfile: ruby/Dockerfile
+      - name: Run droast (Dockerfile linter)
+        uses: immanuwell/dockerfile-roast@aa73c7a170beb780292b63a1d52025ce57092645 # 1.8.0
+        with:
+          files: ruby/Dockerfile
+
+      - name: Extract distroless codename from Dockerfile
+        id: extract-codename
+        run: |
+          codename=$(awk -F= '/^ARG RUBY_VERSION=/ {gsub(/^.*-slim-/, "", $2); print $2; exit}' ruby/Dockerfile)
+          if [ -z "$codename" ]; then
+            echo "::error::Could not extract codename from ruby/Dockerfile RUBY_VERSION" >&2
+            exit 1
+          fi
+          echo "codename=$codename" >> "$GITHUB_OUTPUT"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build local ruby base image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          pull: true
+          load: true
+          context: ruby/
+          target: base
+          build-args: |
+            RUBY_VERSION=${{ needs.latest-ruby.outputs.version }}-slim-${{ steps.extract-codename.outputs.codename }}
+          tags: test-image-ruby-base:latest
+          cache-from: ${{ inputs.use_cache && 'type=gha,scope=ruby' || '' }}
+          cache-to: type=gha,mode=max,scope=ruby
+      - name: Fetch Debian Version
+        id: fetch-debian-version
+        run: |
+          docker pull ruby:${{ needs.latest-ruby.outputs.version }}-slim-${{ steps.extract-codename.outputs.codename }}
+          DISTROLESS_DEBIAN_VERSION=$(docker run --rm ruby:${{ needs.latest-ruby.outputs.version }}-slim-${{ steps.extract-codename.outputs.codename }} sh -c '. /etc/os-release && echo "$VERSION_ID"')
+          echo "distroless_debian_version=${DISTROLESS_DEBIAN_VERSION}" >> "$GITHUB_OUTPUT"
+      - name: Build local ruby distroless image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          pull: true
+          load: true
+          context: ruby/
+          target: distroless
+          build-args: |
+            RUBY_VERSION=${{ needs.latest-ruby.outputs.version }}-slim-${{ steps.extract-codename.outputs.codename }}
+            DISTROLESS_DEBIAN_VERSION=${{ steps.fetch-debian-version.outputs.distroless_debian_version }}
+          tags: test-image-ruby-distroless:latest
+          cache-from: |
+            ${{ inputs.use_cache && 'type=gha,scope=ruby' || '' }}
+            ${{ inputs.use_cache && 'type=gha,scope=ruby-distroless' || '' }}
+          cache-to: type=gha,mode=max,scope=ruby-distroless
+      - name: Run smoke test
+        run: ruby/smoke-test.sh test-image-ruby-base:latest test-image-ruby-distroless:latest
