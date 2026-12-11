@@ -102,6 +102,12 @@ For non-standard image families, add or extend a reusable workflow only when the
 - Main branch pushes, manual dispatches, and scheduled full rebuilds publish images.
 - Pull requests from forks should not run publishing jobs with inherited secrets.
 
+## `setup-project-ruby` Releases
+
+Treat merging or pushing changes under `.github/actions/setup-project-ruby/`
+to `main` as publication. The [release procedure](.github/actions/setup-project-ruby/README.md#release-the-action)
+describes the workflow that tests and tags the commit.
+
 ## Maintenance Bias
 
 - Prefer a small amount of explicit YAML over dynamic discovery.

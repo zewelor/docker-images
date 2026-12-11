@@ -1,0 +1,73 @@
+name: Release setup-project-ruby
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/actions/setup-project-ruby/**'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-setup-project-ruby
+  queue: max
+
+jobs:
+  verify:
+    if: github.repository == 'zewelor/docker-images' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      SMOKE_RUBY_VERSION: '4.0.10'
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Test the Ruby version reader
+        run: bash .github/actions/setup-project-ruby/test.sh
+
+      - name: Write a smoke-test Dockerfile
+        run: |
+          printf 'FROM ghcr.io/zewelor/ruby:%s-slim@sha256:80b24bf469df7d30327969486d7d352141d76c23bf2490a489599931dab50da6 AS base\n' \
+            "$SMOKE_RUBY_VERSION" > Dockerfile
+
+      - name: Set up project Ruby
+        uses: ./.github/actions/setup-project-ruby
+
+      - name: Check the installed Ruby version
+        run: |
+          ruby -e 'abort "Expected Ruby #{ARGV[0]}, got #{RUBY_VERSION}" unless RUBY_VERSION == ARGV[0]' "$SMOKE_RUBY_VERSION"
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release commit and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Publish the next major tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(git tag --list --sort=-version:refname |
+            awk '/^v[1-9][0-9]*\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')
+          if [[ -n "$latest" ]]; then
+            base=$(git merge-base "$GITHUB_SHA" "$latest")
+            if [[ "$base" == "$GITHUB_SHA" ]]; then
+              printf 'Commit %s is already included in %s\n' "$GITHUB_SHA" "$latest"
+              exit 0
+            fi
+          fi
+          major=${latest%%.*}
+          major=${major#v}
+          git push origin "$GITHUB_SHA:refs/tags/v$((${major:-0} + 1)).0.0"
