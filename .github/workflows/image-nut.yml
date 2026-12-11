@@ -20,25 +20,33 @@ on:
       - 'renovate/**'
     paths: *image_paths
 
-permissions:
-  contents: read
-  packages: write
-  attestations: write
-  id-token: write
+permissions: {}
 
 jobs:
-  build:
-    name: Build and publish
-    # Bot-triggered Renovate PR checks already run on push for branch automerge.
+  verify:
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       !(github.event.pull_request.user.login == 'renovate[bot]' &&
-         github.triggering_actor == 'renovate[bot]' &&
-         startsWith(github.head_ref, 'renovate/')))
-    uses: ./.github/workflows/reusable-build-image.yml
-    with:
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name != 'pull_request' && github.ref != 'refs/heads/main')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-verify-image.yml
+    with: &build_inputs
       image_name: nut
-      publish: ${{ github.ref == 'refs/heads/main' }}
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
-    secrets: inherit
+    secrets: &dhi_secrets
+      DOCKER_DHI_USERNAME: ${{ secrets.DOCKER_DHI_USERNAME }}
+      DOCKER_DHI_TOKEN: ${{ secrets.DOCKER_DHI_TOKEN }}
+
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && !github.event.deleted) || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    uses: ./.github/workflows/reusable-build-image.yml
+    with: *build_inputs
+    secrets: *dhi_secrets
