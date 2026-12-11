@@ -76,13 +76,11 @@ Reusable workflows build the local test image, call the smoke script with the te
 
 ## CI Model
 
-CI is intentionally explicit:
+Keep path filters and image selection explicit. Each `image-<name>.yml` handles changes to its image and caller, with the existing Markdown and image-local `justfile` exclusions. `image-standard.yml` handles shared standard workflow changes. `image.yml` owns full rebuilds.
 
-- `.github/workflows/image-<name>.yml` watches that image directory and its own workflow file, excluding Markdown and the image-local `justfile`, then calls the right reusable workflow.
-- Changes to `reusable-ruby-image.yml` run the Ruby workflow. Changes to `reusable-build-image.yml` or `image-standard.yml` run the standard matrix through `image-standard.yml`.
-- `.github/workflows/image.yml` rebuilds all images on manual dispatch, the weekly schedule, and changes to `image.yml` or `droast.toml`.
-- Reusable workflows own lint, smoke, build, publish, retrying registry login, OCI labels, and build attestations.
-- Published images must include GitHub build provenance attestations.
+- Use [the Borgmatic caller](.github/workflows/image-borgmatic.yml) as the standard example and [the Ruby caller](.github/workflows/image-ruby.yml) for Ruby. Route same-repository PRs, Renovate branch pushes, and off-main manual runs to the read-only reusable workflow. Skip fork PRs before passing DHI credentials. Pass only the named DHI pull secrets for images that need them.
+- Route trusted pushes, scheduled rebuilds, and manual dispatches on `main` to the publishing wrapper. The publisher must depend on read-only smoke tests for the same image and commit. Preserve the exact-branch check before the write-enabled runner, the per-package lock, the freshness check, and the GitHub build provenance attestation for the published digest.
+- When changing a caller or its path filters, trace the jobs selected by a single-image change, a shared workflow change, and a change that matches both. Keep verification and publication eligibility explicit.
 
 When adding a standard image:
 
@@ -91,16 +89,13 @@ When adding a standard image:
 3. Create executable `<name>/smoke-test.sh` with explicit image tag arguments.
 4. Add `<name>/justfile` importing `../common.just`.
 5. Add a thin `.github/workflows/image-<name>.yml` caller.
-6. Add the image to `.github/workflows/image.yml` if it should be included in full rebuilds.
+6. For images included in shared and full rebuilds, update both static image lists in `image-standard.yml` and `image.yml`.
 
 For non-standard image families, add or extend a reusable workflow only when the existing Alpine or Ruby reusable workflow does not fit.
 
 ## Registry And Publishing
 
 - DHI and GHCR logins should be retried; transient registry failures are expected.
-- Do not publish before smoke tests pass.
-- Main branch pushes, manual dispatches, and scheduled full rebuilds publish images.
-- Pull requests from forks should not run publishing jobs with inherited secrets.
 
 ## `setup-project-ruby` Releases
 
