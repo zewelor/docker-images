@@ -8,6 +8,7 @@ ARG ALPINE_VERSION
 RUN apk add --no-cache --no-logfile --repository=https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/community \
         borgbackup \
         borgmatic \
+        postgresql18-client \
         openssh-client \
         ca-certificates && \
     rm -rf /sbin/apk /etc/apk /lib/apk /var/cache/apk/* && \
