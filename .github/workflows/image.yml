@@ -28,7 +28,6 @@ jobs:
           - hermes-agent
           - nut
           - rsync
-          - sqlite3
           - tftp
     uses: ./.github/workflows/reusable-verify-image.yml
     with: &standard_inputs

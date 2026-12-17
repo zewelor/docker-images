@@ -12,7 +12,7 @@ see the [Codex update policy](codex/README.md#automatic-updates).
 - Alpine-based images track the previous stable Alpine release, not the latest stable release.
 - Ruby images track the latest stable Ruby release.
 - Images default to root unless a specific image already has a stronger opinion, such as the distroless Ruby variant.
-- Alpine runtime images aim to avoid shipping `apk`; `sqlite3`, `tftp`, and `rsync` follow that pattern.
+- Alpine runtime images aim to avoid shipping `apk`; `tftp` and `rsync` follow that pattern.
 - `tftp` runs as `USER 0` (root) in its runtime image to bind to the standard `69/udp` port, dropping privileges internally after binding.
 
 Because the repo prefers freshness over reproducibility, local builds and CI always pull the latest matching base image tags before building.

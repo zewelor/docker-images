@@ -44,7 +44,7 @@ Image-local `justfile`s should stay thin and import `../common.just`. Put shared
 
 Current patterns:
 
-- Alpine minimal runtime: `sqlite3`, `tftp`, `rsync`, `nut`.
+- Alpine minimal runtime: `tftp`, `rsync`, `nut`.
 - Ruby slim plus distroless: `ruby`.
 
 ## Build Contexts
