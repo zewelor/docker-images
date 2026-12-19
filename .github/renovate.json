@@ -62,7 +62,7 @@
       "matchPackageNames": [
         "immanuwell/dockerfile-roast"
       ],
-      "minimumReleaseAge": null
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "matchPackageNames": [
