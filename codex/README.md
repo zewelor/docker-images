@@ -1,9 +1,20 @@
 # Codex with SSH and Remote Control
 
-For ChatGPT desktop connections over SSH. Official Python slim base,
-native Codex, Python with pip and venv, Node.js with npm/npx, curl,
-Dropbear, Git, OpenSSH client, kubectl and Herdr Core. Runs as UID/GID `1000:1000`
-with Bash as the login shell. Dropbear accepts keys only on port `2222`.
+Both variants include native Codex, Herdr Core, Git, Python with pip
+and venv, uv/uvx, Node.js with npm/npx, jq, unzip, curl and OpenSSH client.
+They run as `codex` (UID/GID `1000:1000`) with Bash and key-only Dropbear SSH
+on port `2222`.
+
+| GHCR tag | Base | Purpose |
+| --- | --- | --- |
+| `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
+| `latest-full` | [Docker Sandbox Shell](https://hub.docker.com/r/sbx/shell-image) on Ubuntu | C/C++ builds, Make, pkg-config, Go, JDK, GitHub CLI, Docker CLI, Compose and Buildx |
+
+The full variant uses the base image's own Python, Node.js and uv versions.
+It replaces the upstream sudo user with the unprivileged Codex account.
+Docker CLI needs a separate daemon. The image provides no daemon or socket.
+Both variants clear APT lists after installation. Removing files inherited from
+a base layer does not reduce the bytes downloaded for that layer.
 
 Tool versions and base image tags are defined in the [Dockerfile](Dockerfile).
 
@@ -14,14 +25,10 @@ wrapper forwards shutdown signals and drains logs before returning the server st
 ## Automatic updates
 
 [Renovate](../.github/renovate.json) groups all dependencies declared in this image's
-[Dockerfile](Dockerfile) into one update branch, including Codex, Herdr Core,
-kubectl and base images. New branches are created only
-on the 1st and 15th of each month in Europe/Lisbon: windows are 14–17 days apart.
-Existing branches can be updated and automerged outside those windows once checks pass.
-The repository's seven-day release-age delay applies except to kubectl: the K3s
-stable datasource does not provide a release timestamp.
-A kubectl minor or major upgrade keeps the entire group subject
-to manual review under the existing policy.
+[Dockerfile](Dockerfile) into one update branch, including Codex, Herdr Core and base
+images. Renovate opens branches on the 1st–2nd and 15th–16th of each month in
+Europe/Lisbon. Existing branches can be updated and automerged outside those
+windows once checks pass. The repository's seven-day release-age delay applies.
 
 Codex remains part of the [shared weekly rebuild](../.github/workflows/image.yml).
 Source changes, shared workflow changes and manual builds continue to run immediately;
@@ -41,26 +48,18 @@ versions from the Dockerfile rather than fetching the latest tool releases at st
   Codex discovers them through the package layout. The bundled zsh serves internal
   execution; SSH login uses Bash already provided by the base image.
 - `codex-code-mode-host` embeds V8; it needs no separate JavaScript installation.
-- Copy the Node binary and npm from the official Node slim image; expose npm
+- In the default variant, copy the Node binary and npm from the official Node slim image; expose npm
   and npx in `PATH` for JavaScript projects and local MCP servers launched by npx.
-  The runtime stays on Python slim. Node development headers and Yarn are omitted.
+  Node development headers and Yarn are omitted from this variant.
 - Python is available as both `python` and `python3`. Create project environments
   with `python -m venv .venv` and install dependencies with `.venv/bin/pip`.
 - `HERDR_CORE_VERSION` tracks upstream GitHub tags through Renovate. The build
   downloads the Linux archive for its architecture from the versioned release
   manifest and verifies its SHA-256 checksum. The CLI is available as `hc`.
-- `KUBECTL_VERSION` tracks the Kubernetes version in K3s's `stable` channel through
-  Renovate's `custom.k3sStable` datasource, using the same channel API as the Ansible
-  repository. The `v` prefix and `+k3sN` suffix are removed for the upstream kubectl
-  download; K3s-only rebuilds do not update the client. SHA-256 verification remains.
-  Patch updates follow the repository's CI-gated automerge; minor/major changes
-  require review to coordinate with cluster upgrades. The channel does not inspect
-  the running cluster, so verify client/server compatibility before deployment.
-  The image contains no kubeconfig or Kubernetes credentials; the runtime owns access and RBAC.
 
 The desktop starts `codex app-server` over SSH; no separate service or port is
 needed. For terminal use, run `codex --no-daemon`. The managed daemon requires
-process-tracking tools omitted from this image.
+process-tracking tools omitted from the default variant.
 
 Over SSH, run `hc run --bg --name work` to start a shell, `hc ls` to list
 terminals and `hc attach work` to reattach. When SSH is enabled, the entrypoint
@@ -161,11 +160,13 @@ and select a remote project folder. See [desktop SSH setup](https://learn.chatgp
 ```bash
 cd codex && just
 ./smoke-test.sh codex
+just full
+VARIANT=full ./smoke-test.sh codex:latest-full
 ```
 
 Smoke requires Docker, `ssh-keygen` and Python 3 on the test host. It checks SSH
 access restrictions, the Bash login shell, Python/pip/venv, curl and Node/npm/npx over
-SSH, kubectl client startup, app-server command execution and
+SSH, app-server command execution and
 `codex-code-mode-host --help` over SSH. It also checks home/state/host-key
 persistence across replacement, filtered TCP probes, startup errors and shutdown
 with an active SSH session. It installs a local npm package and runs its CLI with
@@ -175,5 +176,6 @@ verifies that a terminal stays available after reconnecting over SSH. Test
 resources are cleaned up.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI publishes amd64/arm64
-images with version, commit-SHA and `latest` tags after smoke passes, with build
-provenance. Weekly rebuilds refresh Debian packages.
+images with build provenance after smoke passes. The default image gets
+`latest`, `<version>` and `<sha>`. The development image gets `latest-full`,
+`<version>-full` and `<sha>-full`. Weekly rebuilds refresh OS packages.

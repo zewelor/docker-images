@@ -81,7 +81,15 @@ docker exec "$container" /bin/bash -c 'for attempt in 1 2 3; do exec 3<>/dev/tcp
 ssh_command 'set -eu; test -n "${BASH_VERSION:-}"; test "$SHELL" = /bin/bash; bash --version'
 # Expand these expressions inside the remote shell.
 # shellcheck disable=SC2016
-ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; python --version; python3 --version; python -m pip --version; curl --version; node --version; npm --version; npx --version; kubectl version --client'
+ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; python --version; python3 --version; python -m pip --version; curl --version; node --version; npm --version; npx --version'
+ssh_command 'if command -v kubectl; then echo "Unexpected kubectl in Codex image" >&2; exit 1; fi'
+ssh_command 'set -eu; jq --version; unzip -v; uv --version; uvx --version; uvx --from example --help >/dev/null'
+if [[ "${VARIANT:-lean}" == full ]]; then
+    # shellcheck disable=SC2016
+    ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; javac -version; docker --version; docker compose version; docker buildx version; gh --version; test "$(id -G)" = 1000'
+else
+    ssh_command 'if command -v gcc; then echo "Unexpected compiler in lean image" >&2; exit 1; fi'
+fi
 
 # shellcheck disable=SC2016
 ssh_command 'hc run -- bash -c "test \"\$MCP_AUTH_TOKEN\" = synthetic-mcp-token"'

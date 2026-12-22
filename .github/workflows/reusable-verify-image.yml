@@ -11,6 +11,10 @@ on:
         description: Verify the multi-platform build without pushing
         default: true
         type: boolean
+      variant:
+        description: Optional VARIANT build argument used to suffix tags and cache scopes
+        default: ''
+        type: string
       use_cache:
         description: Use Docker cache
         required: false
@@ -44,6 +48,7 @@ concurrency:
 
 env:
   DOCKER_BUILD_CHECKS_ANNOTATIONS: false
+  IMAGE_CACHE_SCOPE: ${{ inputs.image_name }}${{ inputs.variant && format('-{0}', inputs.variant) || '' }}
 
 jobs:
   docker_lint:
@@ -113,12 +118,14 @@ jobs:
           pull: true
           load: true
           context: ${{ inputs.image_name }}/
+          build-args: ${{ inputs.variant && format('VARIANT={0}', inputs.variant) || '' }}
           tags: test-image:latest
-          cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', inputs.image_name) || '' }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
+          cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', env.IMAGE_CACHE_SCOPE) || '' }}
+          cache-to: type=gha,mode=max,scope=${{ env.IMAGE_CACHE_SCOPE }}
       - name: Run smoke test
         env:
           IMAGE_NAME: ${{ inputs.image_name }}
+          VARIANT: ${{ inputs.variant }}
         run: |
           "./${IMAGE_NAME}/smoke-test.sh" test-image:latest
       - name: Verify multi-platform build without publishing
@@ -129,6 +136,7 @@ jobs:
           provenance: false
           outputs: type=image,push=false,oci-mediatypes=true,rewrite-timestamp=true
           context: ${{ inputs.image_name }}/
-          cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', inputs.image_name) || '' }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
+          build-args: ${{ inputs.variant && format('VARIANT={0}', inputs.variant) || '' }}
+          cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', env.IMAGE_CACHE_SCOPE) || '' }}
+          cache-to: type=gha,mode=max,scope=${{ env.IMAGE_CACHE_SCOPE }}
           platforms: linux/amd64,linux/arm64
