@@ -71,7 +71,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 FROM sbx/shell-image:latest@sha256:9477dd6ebd832741bca7ee16e28dbbf7091062652b3f956ba85479dbb75c0448 AS full
 # Only the installation stage needs root. The shared runtime sets UID 1000.
 # hadolint ignore=DL3002
-USER root
+USER 0
 WORKDIR /
 # Replace the sandbox-specific sudo user with the same unprivileged user as lean.
 ENV BASH_ENV="" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

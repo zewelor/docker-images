@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   verify-standard:
-    name: Verify ${{ matrix.image_name }} ${{ matrix.variant }}
+    name: Verify ${{ matrix.image_name }}
     if: &verify_event >-
       github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     permissions:
@@ -25,8 +25,7 @@ jobs:
         include:
           - image_name: borgmatic
           - image_name: codex
-          - image_name: codex
-            variant: full
+            variants: '["", "full"]'
           - image_name: hermes-agent
           - image_name: nut
           - image_name: rsync
@@ -34,7 +33,7 @@ jobs:
     uses: ./.github/workflows/reusable-verify-image.yml
     with: &standard_inputs
       image_name: ${{ matrix.image_name }}
-      variant: ${{ matrix.variant || '' }}
+      variants: ${{ matrix.variants || '[""]' }}
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
       cache_qemu: false
       needs_dhi_login: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' }}
@@ -43,7 +42,7 @@ jobs:
       DOCKER_DHI_TOKEN: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' && secrets.DOCKER_DHI_TOKEN || '' }}
 
   publish-standard:
-    name: Publish ${{ matrix.image_name }} ${{ matrix.variant }}
+    name: Publish ${{ matrix.image_name }}
     if: &publish_event >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')

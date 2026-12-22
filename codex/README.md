@@ -175,7 +175,8 @@ It checks access to the synthetic MCP credential in a Herdr Core terminal and
 verifies that a terminal stays available after reconnecting over SSH. Test
 resources are cleaned up.
 
-`CODEX_VERSION` in the Dockerfile owns the version. CI publishes amd64/arm64
-images with build provenance after smoke passes. The default image gets
+`CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
+and runs smoke tests for both variants. Both must pass before CI publishes
+amd64/arm64 images with build provenance. The default image gets
 `latest`, `<version>` and `<sha>`. The development image gets `latest-full`,
 `<version>-full` and `<sha>-full`. Weekly rebuilds refresh OS packages.

@@ -7,9 +7,9 @@ on:
         description: Image directory name
         required: true
         type: string
-      variant:
-        description: Optional VARIANT build argument used to suffix tags and cache scopes
-        default: ''
+      variants:
+        description: JSON array of VARIANT values. An empty string selects the Dockerfile default.
+        default: '[""]'
         type: string
       use_cache:
         description: Use Docker cache
@@ -42,8 +42,6 @@ concurrency:
 
 env:
   DOCKER_BUILD_CHECKS_ANNOTATIONS: false
-  TAG_SUFFIX: ${{ inputs.variant && format('-{0}', inputs.variant) || '' }}
-  IMAGE_CACHE_SCOPE: ${{ inputs.image_name }}${{ inputs.variant && format('-{0}', inputs.variant) || '' }}
 
 jobs:
   smoke:
@@ -55,7 +53,7 @@ jobs:
     uses: ./.github/workflows/reusable-verify-image.yml
     with:
       image_name: ${{ inputs.image_name }}
-      variant: ${{ inputs.variant }}
+      variants: ${{ inputs.variants }}
       verify_multiarch: false
       use_cache: ${{ inputs.use_cache }}
       needs_dhi_login: ${{ inputs.needs_dhi_login }}
@@ -64,11 +62,19 @@ jobs:
       DOCKER_DHI_TOKEN: ${{ secrets.DOCKER_DHI_TOKEN }}
 
   publish:
-    name: Publish ${{ inputs.image_name }}
+    name: Publish ${{ inputs.image_name }} ${{ matrix.variant }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     needs: smoke
     if: ${{ needs.smoke.outputs.is_main == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        variant: ${{ fromJSON(inputs.variants) }}
+    env:
+      TAG_SUFFIX: ${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
+      IMAGE_CACHE_SCOPE: ${{ inputs.image_name }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
     permissions:
       contents: read
       packages: write
@@ -163,7 +169,7 @@ jobs:
           provenance: false
           outputs: type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
           context: ${{ inputs.image_name }}/
-          build-args: ${{ inputs.variant && format('VARIANT={0}', inputs.variant) || '' }}
+          build-args: ${{ matrix.variant && format('VARIANT={0}', matrix.variant) || '' }}
           cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', env.IMAGE_CACHE_SCOPE) || '' }}
           cache-to: type=gha,mode=max,scope=${{ env.IMAGE_CACHE_SCOPE }}
           platforms: linux/amd64,linux/arm64

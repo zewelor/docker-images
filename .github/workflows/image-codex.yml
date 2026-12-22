@@ -33,14 +33,10 @@ jobs:
       (github.event_name != 'pull_request' && github.ref != 'refs/heads/main')
     permissions:
       contents: read
-    strategy: &variants
-      fail-fast: false
-      matrix:
-        variant: ['', full]
     uses: ./.github/workflows/reusable-verify-image.yml
     with: &build_inputs
       image_name: codex
-      variant: ${{ matrix.variant }}
+      variants: '["", "full"]'
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
       cache_qemu: false
       needs_dhi_login: false
@@ -54,6 +50,5 @@ jobs:
       packages: write
       attestations: write
       id-token: write
-    strategy: *variants
     uses: ./.github/workflows/reusable-build-image.yml
     with: *build_inputs
