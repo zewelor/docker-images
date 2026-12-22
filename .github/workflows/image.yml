@@ -22,24 +22,21 @@ jobs:
     strategy: &standard_matrix
       fail-fast: false
       matrix:
-        include:
-          - image_name: borgmatic
-          - image_name: codex
-            variants: '["", "full"]'
-          - image_name: hermes-agent
-          - image_name: nut
-          - image_name: rsync
-          - image_name: tftp
+        image_name:
+          - borgmatic
+          - hermes-agent
+          - nut
+          - rsync
+          - tftp
     uses: ./.github/workflows/reusable-verify-image.yml
     with: &standard_inputs
       image_name: ${{ matrix.image_name }}
-      variants: ${{ matrix.variants || '[""]' }}
       use_cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
       cache_qemu: false
-      needs_dhi_login: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' }}
+      needs_dhi_login: ${{ matrix.image_name != 'hermes-agent' }}
     secrets: &dhi_secrets
-      DOCKER_DHI_USERNAME: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' && secrets.DOCKER_DHI_USERNAME || '' }}
-      DOCKER_DHI_TOKEN: ${{ matrix.image_name != 'codex' && matrix.image_name != 'hermes-agent' && secrets.DOCKER_DHI_TOKEN || '' }}
+      DOCKER_DHI_USERNAME: ${{ matrix.image_name != 'hermes-agent' && secrets.DOCKER_DHI_USERNAME || '' }}
+      DOCKER_DHI_TOKEN: ${{ matrix.image_name != 'hermes-agent' && secrets.DOCKER_DHI_TOKEN || '' }}
 
   publish-standard:
     name: Publish ${{ matrix.image_name }}

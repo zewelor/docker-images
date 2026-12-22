@@ -3,10 +3,6 @@
 
 This repo intentionally optimizes for simplicity.
 
-[`codex`](codex/README.md) provides a native Codex binary with non-root, key-only SSH
-for terminal use and desktop remote connections. Renovate maintains its Dockerfile dependencies as a single twice-monthly group;
-see the [Codex update policy](codex/README.md#automatic-updates).
-
 - Package versions are not pinned on purpose.
 - Base images and GitHub Actions are not pinned on purpose.
 - Alpine-based images track the previous stable Alpine release, not the latest stable release.
@@ -53,9 +49,9 @@ run on `main` or wait for the next weekly rebuild.
 
 ### Published tags
 
-Standard images publish `latest` and the full Git commit SHA. Codex and Hermes
-also publish the upstream component version from their Dockerfiles as a moving
-alias, for example `0.167.0` or `v0.23.1`. GitOps pins digests using these aliases.
+Standard images publish `latest` and the full Git commit SHA. Hermes also
+publishes the upstream version from its Dockerfile as a moving alias, for
+example `v1.0.3`. GitOps pins digests using this alias.
 
 Ruby publishes `latest-slim` and `latest-<debian-codename>-distroless`, plus the
 full commit SHA for slim and `<sha>-distroless` for distroless. It also updates

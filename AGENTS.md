@@ -117,7 +117,6 @@ For version ARGs that Renovate's built-in managers do not detect, use the shared
 regex manager in `.github/renovate.json`. Put `# renovate: datasource=<datasource> depName=<package>`
 immediately before `ARG <NAME>_VERSION=<version>`. Optional `versioning=<scheme>`
 and then `extractVersion=<regex>` may follow `depName` on the same comment line.
-See `codex/Dockerfile` for a working release-tag normalization example.
 
 - Use `extractVersion` when upstream tags need normalization; the ARG must already contain the normalized value. The regex must capture a named `version` group.
 - Keep extraction metadata beside the ARG. Use `packageRules` for update policy such as schedules, release-age delays and automerge.

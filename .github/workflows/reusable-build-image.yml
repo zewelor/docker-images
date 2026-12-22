@@ -7,10 +7,6 @@ on:
         description: Image directory name
         required: true
         type: string
-      variants:
-        description: JSON array of VARIANT values. An empty string selects the Dockerfile default.
-        default: '[""]'
-        type: string
       use_cache:
         description: Use Docker cache
         required: false
@@ -53,7 +49,6 @@ jobs:
     uses: ./.github/workflows/reusable-verify-image.yml
     with:
       image_name: ${{ inputs.image_name }}
-      variants: ${{ inputs.variants }}
       verify_multiarch: false
       use_cache: ${{ inputs.use_cache }}
       needs_dhi_login: ${{ inputs.needs_dhi_login }}
@@ -62,19 +57,11 @@ jobs:
       DOCKER_DHI_TOKEN: ${{ secrets.DOCKER_DHI_TOKEN }}
 
   publish:
-    name: Publish ${{ inputs.image_name }} ${{ matrix.variant }}
+    name: Publish ${{ inputs.image_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     needs: smoke
     if: ${{ needs.smoke.outputs.is_main == 'true' }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        variant: ${{ fromJSON(inputs.variants) }}
-    env:
-      TAG_SUFFIX: ${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
-      IMAGE_CACHE_SCOPE: ${{ inputs.image_name }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
     permissions:
       contents: read
       packages: write
@@ -104,11 +91,12 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}
           tags: |
+            # full length sha
             type=sha,format=long,prefix=
+            # custom version tag
             type=raw,value=${{ steps.get_version.outputs.version }},enable=${{ steps.get_version.outputs.version != '' }}
           flavor: |
             latest=true
-            suffix=${{ env.TAG_SUFFIX }},onlatest=true
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
         with:
@@ -169,9 +157,8 @@ jobs:
           provenance: false
           outputs: type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
           context: ${{ inputs.image_name }}/
-          build-args: ${{ matrix.variant && format('VARIANT={0}', matrix.variant) || '' }}
-          cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', env.IMAGE_CACHE_SCOPE) || '' }}
-          cache-to: type=gha,mode=max,scope=${{ env.IMAGE_CACHE_SCOPE }}
+          cache-from: ${{ inputs.use_cache && format('type=gha,scope={0}', inputs.image_name) || '' }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
           platforms: linux/amd64,linux/arm64
           # Keep the source link and version in the image. Revision stays in the SHA tag and provenance.
           labels: |
