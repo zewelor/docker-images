@@ -6,7 +6,7 @@ This repo intentionally optimizes for simplicity.
 - Package versions are not pinned on purpose.
 - Base images and GitHub Actions are not pinned on purpose.
 - Alpine-based images track the previous stable Alpine release, not the latest stable release.
-- Ruby images track the latest stable Ruby release.
+- Renovate updates the Ruby base image tag in [ruby/Dockerfile](ruby/Dockerfile).
 - Images default to root unless a specific image already has a stronger opinion, such as the distroless Ruby variant.
 - Alpine runtime images aim to avoid shipping `apk`; `tftp` and `rsync` follow that pattern.
 - `tftp` runs as `USER 0` (root) in its runtime image to bind to the standard `69/udp` port, dropping privileges internally after binding.
@@ -69,8 +69,9 @@ images and packages. Pin the image digest for a reproducible reference.
 [Build ruby image](.github/workflows/image-ruby.yml) and [Build all images](.github/workflows/image.yml)
 can each be dispatched on `main` to refresh both Ruby variants.
 
-Each Ruby run looks up the latest stable upstream Ruby release and uses the
-Debian codename from `ruby/Dockerfile`. These runs pick up upstream releases.
+Local builds and CI use the same `RUBY_VERSION` tag from `ruby/Dockerfile`.
+Rebuilds pull that tag again. CI reads the Ruby version and Debian codename
+from the built slim image to name the published tags.
 If a newer `main` commit causes a variant to fail the freshness check before
 publication, start a manual `workflow_dispatch` run on `main` or wait for the
 next weekly rebuild to refresh both variants.
