@@ -26,6 +26,7 @@ jobs:
           - borgmatic
           - hermes-agent
           - nut
+          - pcscd
           - rsync
           - tftp
     uses: ./.github/workflows/reusable-verify-image.yml
