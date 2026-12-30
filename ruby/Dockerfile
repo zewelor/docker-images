@@ -43,7 +43,8 @@ RUN apt-get update && \
 # droast ignore=DF057
 # DL4006: pipefail - not needed, we use set -eux and handle errors explicitly
 # SC2016: Single quotes intentional - we want literal $ for awk patterns
-# hadolint ignore=DL4006,SC2016
+# SC2129: redirects to the temp lists are clearer as separate pipelines
+# hadolint ignore=DL4006,SC2016,SC2129
 RUN set -eux; \
     mkdir -p /distroless-root/usr/local /distroless-root/usr/lib /distroless-root/usr/lib64 /distroless-root/usr/bin; \
     cp -a /usr/local/. /distroless-root/usr/local/; \

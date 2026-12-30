@@ -5,6 +5,8 @@ FROM dhi.io/alpine-base:${ALPINE_VERSION}-alpine${ALPINE_VERSION}-dev
 ARG ALPINE_VERSION
 
 # droast ignore=DF057
+# SC2114: intentionally strips apk and docs from the final image
+# hadolint ignore=SC2114
 RUN apk add --no-cache --no-logfile --repository=https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/community \
         borgbackup \
         borgmatic \
