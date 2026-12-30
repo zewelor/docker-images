@@ -1,10 +1,23 @@
 # renovate: datasource=github-tags depName=LedFx/LedFx
 ARG LEDFX_VERSION=v3.0.0rc1
 ARG PYTHON_VERSION=3.13-debian13
+ARG NODE_VERSION=24-debian13
 # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
 ARG UV_VERSION=0.13.13
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+
+# Build the static web UI on the host architecture so arm64 builds avoid Node under QEMU.
+FROM --platform=$BUILDPLATFORM dhi.io/node:${NODE_VERSION}-dev AS ui
+
+ARG LEDFX_VERSION
+
+ADD https://github.com/LedFx/LedFx.git#${LEDFX_VERSION} /app
+WORKDIR /app/ui
+
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
+    npm ci --no-audit --no-fund \
+    && npm run build
 
 # Build on the -dev variant of the runtime image so the copied venv matches its interpreter.
 FROM dhi.io/python:${PYTHON_VERSION}-dev AS build
@@ -26,6 +39,7 @@ RUN --mount=type=cache,id=apt-cache-${TARGETARCH},target=/var/cache/apt,sharing=
         cmake g++ gcc libasound2-dev libc6-dev pkg-config portaudio19-dev
 
 ADD https://github.com/LedFx/LedFx.git#${LEDFX_VERSION} /app
+COPY --from=ui /app/ledfx/web /app/ledfx/web
 WORKDIR /app
 
 RUN --mount=type=cache,id=uv-cache-${TARGETARCH},target=/root/.cache/uv \
