@@ -1,4 +1,4 @@
-# renovate: datasource=github-tags depName=LedFx/LedFx
+# renovate: datasource=github-releases depName=LedFx/LedFx versioning=pep440
 ARG LEDFX_VERSION=v3.0.0rc2
 ARG PYTHON_VERSION=3.13-debian13
 ARG NODE_VERSION=24-debian13

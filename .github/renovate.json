@@ -43,6 +43,13 @@
       "pinDigests": false
     },
     {
+      "description": "Track only stable LedFx releases once 3.0.0 is out",
+      "matchPackageNames": [
+        "LedFx/LedFx"
+      ],
+      "allowedVersions": "/^v\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
       "matchPackageNames": [
         "nousresearch/hermes-agent"
       ],
