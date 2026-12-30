@@ -25,6 +25,7 @@ jobs:
         image_name:
           - borgmatic
           - hermes-agent
+          - ledfx
           - nut
           - pcscd
           - rsync
