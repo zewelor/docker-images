@@ -9,6 +9,8 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 # Build on the -dev variant of the runtime image so the copied venv matches its interpreter.
 FROM dhi.io/python:${PYTHON_VERSION}-dev AS build
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 ARG LEDFX_VERSION
 ARG TARGETARCH
 
