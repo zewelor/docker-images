@@ -90,6 +90,13 @@ pre-commit install
 pre-commit run actionlint --all-files
 ```
 
+The same config runs hadolint on staged Dockerfiles through Docker, with the
+same `DL3018` ignore as CI:
+
+```sh
+pre-commit run hadolint-docker --all-files
+```
+
 ## Adding or changing images
 
 - **Standard Alpine/Debian-based Images**: To add a new image:
