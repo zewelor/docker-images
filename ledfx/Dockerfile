@@ -1,5 +1,5 @@
 # renovate: datasource=github-tags depName=LedFx/LedFx
-ARG LEDFX_VERSION=v3.0.0rc1
+ARG LEDFX_VERSION=v3.0.0rc2
 ARG PYTHON_VERSION=3.13-debian13
 ARG NODE_VERSION=24-debian13
 # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
