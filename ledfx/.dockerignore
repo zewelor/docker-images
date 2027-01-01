@@ -1,3 +1,5 @@
 *
 !Dockerfile
 !.dockerignore
+!jointspace.py
+!philips_ambilight.py

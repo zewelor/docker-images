@@ -1,0 +1,147 @@
+"""Offline checks against LedFx's installed device lifecycle."""
+
+import asyncio
+import threading
+import unittest
+from ipaddress import IPv4Address
+from unittest.mock import AsyncMock, Mock, patch
+
+import numpy as np
+from ledfx.devices import Device
+from ledfx.devices.context import DeviceContext
+from ledfx.devices.output_supervisor import (
+    FrameDropped,
+    OpenAttempt,
+    OutputLost,
+    OutputNotReady,
+    OutputUnsupported,
+)
+from ledfx.jointspace import PairingRequired, TVUnavailable
+from ledfx.utils import RegistryLoader
+
+
+class AmbilightTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.driver = RegistryLoader(None, Device, "ledfx.devices").get_class(
+            "philips_ambilight"
+        )
+
+    async def asyncSetUp(self):
+        context = DeviceContext(
+            Mock(), asyncio.get_running_loop(), None, Mock(), Mock(), Mock(), Mock()
+        )
+        context.look_up = AsyncMock(return_value=IPv4Address("192.0.2.1"))
+        config = self.driver.config_model().model_validate(
+            {"name": "TV", "ip_address": "tv.example"}
+        )
+        self.device = self.driver(context, config)
+        self.device.is_being_added = True
+        self.device.identify("tv", "philips_ambilight")
+        self.factory = self.enterContext(
+            patch("ledfx.devices.philips_ambilight.Ambilight")
+        )
+        self.probe, self.stream = Mock(), Mock()
+        self.factory.side_effect = [self.probe, self.stream]
+        self.probe.topology.return_value = self.stream.start.return_value = (2, 3, 2, 0)
+        self.addAsyncCleanup(self.device.async_shutdown)
+
+    async def test_add_stream_and_release(self):
+        loop_thread = threading.get_ident()
+        threads = []
+        sent = threading.Event()
+
+        def record(value=None):
+            threads.append(threading.get_ident())
+            return value
+
+        self.probe.topology.side_effect = lambda: record((2, 3, 2, 0))
+        self.stream.start.side_effect = lambda: record((2, 3, 2, 0))
+        self.stream.send.side_effect = lambda frame: record(sent.set())
+        self.stream.close.side_effect = record
+        await self.device.async_initialize()
+        self.factory.assert_called_once_with("tv.example", "192.0.2.1")
+        self.probe.close.assert_called_once_with()
+        self.probe.start.assert_not_called()
+        self.assertEqual(self.device.config.as_dict()["pixel_count"], 7)
+        self.assertEqual(self.device.config.refresh_rate, 24)
+        self.device.is_being_added = False
+        self.device.activate()
+        self.assertTrue(await self.device.wait_until_output_settles(2))
+        frame = np.arange(21, dtype=float).reshape(7, 3)
+        self.device.flush(frame)
+        self.assertTrue(await asyncio.to_thread(sent.wait, 2))
+        self.device.deactivate()
+        self.assertTrue(await self.device.wait_until_output_settles(2))
+        np.testing.assert_array_equal(self.stream.send.call_args.args[0], frame)
+        self.stream.close.assert_called_once_with()
+        self.assertNotIn(loop_thread, threads)
+
+    async def test_add_refuses_missing_pairing(self):
+        self.factory.side_effect = PairingRequired("private details")
+        with self.assertRaisesRegex(ValueError, "pair") as error:
+            await self.device.async_initialize()
+        self.assertNotIn("private details", str(error.exception))
+
+    async def test_saved_device_starts_without_tv(self):
+        self.device.is_being_added = False
+        self.device.update_config({"pixel_count": 7})
+        await self.device.async_initialize()
+        self.factory.assert_not_called()
+        self.assertEqual(self.device.pixel_count, 7)
+
+    async def test_add_requires_topology(self):
+        self.probe.topology.side_effect = TVUnavailable()
+        with self.assertRaises(ValueError):
+            await self.device.async_initialize()
+        self.probe.close.assert_called_once_with()
+
+    async def test_cancel_during_start_releases_tv(self):
+        started, resume = threading.Event(), threading.Event()
+
+        def slow_start():
+            started.set()
+            resume.wait(2)
+            return (2, 3, 2, 0)
+
+        self.stream.start.side_effect = slow_start
+        opening = asyncio.create_task(self.connect())
+        self.assertTrue(await asyncio.to_thread(started.wait, 2))
+        opening.cancel()
+        resume.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await opening
+        self.stream.close.assert_called_once_with()
+
+    async def connect(self):
+        await self.device.async_initialize()
+        return await self.device._connect_to(
+            self.device.destination,
+            OpenAttempt(self.device._supervisor.config_ticket()),
+        )
+
+    async def test_transient_failure_allows_retry(self):
+        self.stream.start.side_effect = TVUnavailable()
+        with self.assertRaises(OutputNotReady):
+            await self.connect()
+        self.stream.close.assert_called_once_with()
+
+    async def test_changed_zone_count_releases_tv(self):
+        self.stream.start.return_value = (2, 4, 2, 0)
+        with self.assertRaises(OutputUnsupported):
+            await self.connect()
+        self.stream.close.assert_called_once_with()
+
+    async def test_stale_frame_is_dropped_and_network_loss_reported(self):
+        output = await self.connect()
+        self.addAsyncCleanup(self.device._disconnect, output)
+        with self.assertRaises(FrameDropped):
+            output.send(np.zeros((6, 3)))
+        self.stream.send.assert_not_called()
+        self.stream.send.side_effect = TVUnavailable()
+        with self.assertRaises(OutputLost):
+            output.send(np.zeros((7, 3)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -39,11 +39,15 @@ RUN --mount=type=cache,id=apt-cache-${TARGETARCH},target=/var/cache/apt,sharing=
         cmake g++ gcc libasound2-dev libc6-dev pkg-config portaudio19-dev
 
 ADD https://github.com/LedFx/LedFx.git#${LEDFX_VERSION} /app
+# Keep the private Ambilight device alongside the upstream devices in the wheel.
+COPY jointspace.py /app/ledfx/jointspace.py
+COPY philips_ambilight.py /app/ledfx/devices/philips_ambilight.py
 COPY --from=ui /app/ledfx/web /app/ledfx/web
 WORKDIR /app
 
+# Local module edits leave upstream package metadata unchanged, so refresh its cached wheel.
 RUN --mount=type=cache,id=uv-cache-${TARGETARCH},target=/root/.cache/uv \
-    uv sync --frozen --no-editable --extra hue \
+    uv sync --frozen --no-editable --extra hue --refresh-package ledfx \
     # Drop test suites and type stubs that are never imported at runtime.
     && find .venv -type d \( -name tests -o -name test \) -prune -exec rm -rf {} + \
     && find .venv -name '*.pyi' -delete \
