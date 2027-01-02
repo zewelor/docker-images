@@ -1,6 +1,8 @@
 """Philips Ambilight TV output using an existing JointSPACE pairing."""
 
+import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from ipaddress import IPv4Address
@@ -17,14 +19,16 @@ from ledfx.devices import (
 )
 from ledfx.devices.addresses import address_text
 from ledfx.devices.output_supervisor import (
+    RETRY_DELAYS,
     FrameDropped,
     OpenAttempt,
     OutputLost,
     OutputNotReady,
     OutputUnsupported,
 )
-from ledfx.events import DeviceGeometryChangedEvent
+from ledfx.events import DeviceGeometryChangedEvent, Event
 from ledfx.jointspace import Ambilight, PairingRequired, TVUnavailable, UnsupportedTV
+from ledfx.loop_thread import log_failure_of
 from ledfx.messages import BadValue, Message
 from numpy.typing import NDArray
 from pydantic import Field
@@ -42,6 +46,8 @@ def _probe(host: str, address: str) -> int:
 class AmbilightOutput:
     tv: Ambilight
     count: int
+    unsubscribe: Callable[[], None] | None = None
+    screen_task: asyncio.Task[None] | None = None
 
     def send(self, frame: NDArray[np.generic]) -> None:
         if frame.shape != (self.count, 3):
@@ -55,14 +61,19 @@ class AmbilightOutput:
         try:
             self.tv.close()
         except (PairingRequired, TVUnavailable, UnsupportedTV):
-            _LOGGER.warning("Could not restore the TV's Ambilight settings")
+            _LOGGER.warning("Could not restore the TV's Ambilight or screen state")
 
 
-def _start(host: str, address: str, count: int) -> AmbilightOutput:
-    output = AmbilightOutput(Ambilight(host, address), count)
+def _start(
+    host: str, address: str, count: int, attempt: OpenAttempt, pending_screens
+) -> AmbilightOutput:
+    output = AmbilightOutput(Ambilight(host, address, pending_screens), count)
     try:
         if sum(output.tv.start()) != count:
             raise OutputUnsupported("Ambilight zone count changed. Add the TV again.")
+
+        if not attempt.is_current():
+            raise OutputNotReady("Superseded while starting Ambilight")
     except BaseException:
         output.close()
         raise
@@ -81,6 +92,11 @@ class PhilipsAmbilightDevice(NetworkedDevice[AmbilightOutput]):
         )
 
     config = TypedConfig(Config)
+
+    def __init__(self, context, config):
+        super().__init__(context, config)
+        # A reconnect replaces the output, but may still owe this TV its picture.
+        self._pending_screens: set[tuple[str, str]] = set()
 
     @property
     def keeps_last_frame(self) -> bool:
@@ -149,13 +165,65 @@ class PhilipsAmbilightDevice(NetworkedDevice[AmbilightOutput]):
                 raise OutputNotReady("Superseded before starting Ambilight")
             host, count = self.address, self.pixel_count
         with self._asking_tv(destination):
-            return await self._run_blocking(
+            output = await self._run_blocking(
                 _start,
                 host,
                 address_text(destination),
                 count,
+                attempt,
+                self._pending_screens,
                 discard=AmbilightOutput.close,
             )
 
+        try:
+            await self._watch_screen(output, attempt)
+        except BaseException:
+            await self._disconnect(output)
+            raise
+        return output
+
+    async def _watch_screen(
+        self, output: AmbilightOutput, attempt: OpenAttempt
+    ) -> None:
+        # A pause can keep sending black frames. Coalesce changes while the TV
+        # is busy and interrupt the retry delay as soon as playback resumes.
+        changed = asyncio.Event()
+        output.unsubscribe = self._context.events.add_listener(
+            lambda event: changed.set(), Event.GLOBAL_PAUSE
+        )
+
+        def should_restore():
+            return (
+                self._context.virtuals.paused
+                or not attempt.is_current()
+                or output.unsubscribe is None
+            )
+
+        async def watch(retry: bool) -> None:
+            delays = iter(RETRY_DELAYS)
+            while True:
+                delay = next(delays, None) if retry else None
+                try:
+                    async with asyncio.timeout(delay):
+                        await changed.wait()
+                except TimeoutError:
+                    pass
+                else:
+                    changed.clear()
+                    delays = iter(RETRY_DELAYS)
+                retry = await self._run_blocking(output.tv.sync_screen, should_restore)
+
+        retry = await self._run_blocking(output.tv.sync_screen, should_restore)
+        output.screen_task = asyncio.create_task(watch(retry))
+        log_failure_of(output.screen_task)
+
     async def _disconnect(self, output: AmbilightOutput) -> None:
-        await self._run_blocking(output.close)
+        if output.unsubscribe:
+            output.unsubscribe()
+            output.unsubscribe = None
+        try:
+            if output.screen_task:
+                output.screen_task.cancel()
+                await asyncio.wait({output.screen_task})
+        finally:
+            await self._run_blocking(output.close)

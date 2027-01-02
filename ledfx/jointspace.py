@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import logging
 import socket
 import ssl
 import threading
@@ -14,6 +15,8 @@ from urllib.request import (
     parse_http_list,
     parse_keqv_list,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 KEYS = Path("/run/secrets/ledfx_ambilight.json")
 SIDES = ("left", "top", "right", "bottom")
@@ -33,7 +36,7 @@ class TVUnavailable(Exception):
 
 
 class Ambilight:
-    def __init__(self, host, address):
+    def __init__(self, host, address, pending_screens=None):
         self.address = str(IPv4Address(address))
         self.base = f"https://{self.address}:1926"
         try:
@@ -54,6 +57,10 @@ class Ambilight:
         self.sock = None
         self.lock = threading.Lock()
         self.active = self.was_off = False
+        self._screen = (host, self.address)
+        self._pending_screens = (
+            pending_screens if pending_screens is not None else set()
+        )
 
     def _drop(self):
         if self.sock is not None:
@@ -112,8 +119,15 @@ class Ambilight:
                 self.challenge = challenge
             if status in (401, 403):
                 raise PairingRequired("TV rejected the pairing")
-            if status in (404, 405):
+            if status in (404, 405) or (path == "screenstate" and status == 501):
                 raise UnsupportedTV("JointSPACE v6 Ambilight is unavailable")
+            if (
+                path == "screenstate"
+                and data == {"screenstate": "Off"}
+                and 400 <= status < 500
+                and status != 408
+            ):
+                raise UnsupportedTV(f"TV rejected screen blanking (HTTP {status})")
             if status != 200:
                 raise TVUnavailable(f"TV returned HTTP {status}")
             if method == "POST":
@@ -160,6 +174,46 @@ class Ambilight:
             self.close()
             raise
 
+    def sync_screen(self, should_restore) -> bool:
+        """Return True only when a paused output needs another restore attempt."""
+        with self.lock:
+            if not self.active:
+                return False
+            paused = should_restore()
+            try:
+                if paused:
+                    self._restore_screen()
+                elif (
+                    self._call_with_retry("GET", "screenstate").get("screenstate")
+                    == "On"
+                ):
+                    self._blank_screen(should_restore)
+            except (PairingRequired, TVUnavailable, UnsupportedTV) as error:
+                _LOGGER.warning("Could not update the TV screen state")
+                return paused and isinstance(error, TVUnavailable)
+            return False
+
+    def _blank_screen(self, should_restore):
+        # The output can be stopped while the screen read is in flight.
+        if should_restore():
+            return
+        # A refusal leaves the panel alone. A lost reply may mean it is already
+        # dark, even if the second request is refused.
+        try:
+            self._call("POST", "screenstate", {"screenstate": "Off"})
+        except TVUnavailable:
+            self._pending_screens.add(self._screen)
+            self._drop()
+            if not should_restore():
+                self._call("POST", "screenstate", {"screenstate": "Off"})
+        else:
+            self._pending_screens.add(self._screen)
+
+    def _restore_screen(self):
+        if self._screen in self._pending_screens:
+            self._call_with_retry("POST", "screenstate", {"screenstate": "On"})
+            self._pending_screens.remove(self._screen)
+
     def send(self, frame):
         with self.lock:
             if not self.active:
@@ -175,36 +229,42 @@ class Ambilight:
                     }
             self._call("POST", "ambilight/cached", {"layer1": sides})
 
-    def _restore(self, path, data):
+    def _call_with_retry(self, method, path, data=None):
         # The TV can silently close an idle keep-alive. Only replay these
-        # idempotent restoration writes, never an old frame.
+        # idempotent state requests, never an old frame.
         try:
-            self._call("POST", path, data)
+            return self._call(method, path, data)
         except TVUnavailable:
             self._drop()
-            self._call("POST", path, data)
+            return self._call(method, path, data)
 
     def close(self):
         with self.lock:
-            try:
-                if self.active:
-                    self.active = False
-                    try:
-                        self._restore("ambilight/mode", {"current": "internal"})
-                        time.sleep(SETTLE)
-                        # Some Android TV firmware acknowledges internal but stays
-                        # in manual mode until asked for an unknown mode.
-                        if (
-                            self._call("GET", "ambilight/mode").get("current")
-                            == "manual"
-                        ):
-                            self._call(
-                                "POST",
-                                "ambilight/mode",
-                                {"current": "internal_invalid"},
-                            )
-                    finally:
-                        if self.was_off:
-                            self._restore("ambilight/power", {"power": "Off"})
-            finally:
+            if not self.active:
                 self._drop()
+                return
+            self.active = False
+            try:
+                try:
+                    self._call_with_retry(
+                        "POST", "ambilight/mode", {"current": "internal"}
+                    )
+                    time.sleep(SETTLE)
+                    # Some Android TV firmware acknowledges internal but stays
+                    # in manual mode until asked for an unknown mode.
+                    if self._call("GET", "ambilight/mode").get("current") == "manual":
+                        self._call(
+                            "POST",
+                            "ambilight/mode",
+                            {"current": "internal_invalid"},
+                        )
+                finally:
+                    if self.was_off:
+                        self._call_with_retry(
+                            "POST", "ambilight/power", {"power": "Off"}
+                        )
+            finally:
+                try:
+                    self._restore_screen()
+                finally:
+                    self._drop()

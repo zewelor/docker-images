@@ -18,6 +18,7 @@ class AmbilightTest(unittest.TestCase):
         self.enterContext(patch.object(jointspace, "SETTLE", 0))
         self.keys.write_text('{"tv.example": ["user", "password"]}')
         self.state = {
+            "screenstate": {"screenstate": "On"},
             "powerstate": {"powerstate": "On"},
             "ambilight/topology": {"left": 1, "top": 2, "right": 1},
             "ambilight/power": {"power": "Off"},
@@ -36,6 +37,7 @@ class AmbilightTest(unittest.TestCase):
         if method == "GET":
             return self.state[path].copy()
         self.assertEqual(method, "POST")
+        self.assertNotEqual(path, "powerstate")
         self.state[path] = data
         return {}
 
@@ -109,6 +111,190 @@ class AmbilightTest(unittest.TestCase):
             tv.send(frame)
         tv.close()
         tv._call.assert_not_called()
+
+    def test_screen_follows_stream_and_pause(self):
+        tv = self.fake_tv()
+        tv.start()
+        tv.sync_screen(lambda: False)
+        self.assertEqual(self.state["screenstate"], {"screenstate": "Off"})
+        tv.sync_screen(lambda: True)
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+        tv.send(np.zeros((4, 3)))
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+        tv.sync_screen(lambda: False)
+        self.assertEqual(self.state["screenstate"], {"screenstate": "Off"})
+        tv.close()
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+        self.assertEqual(self.state["powerstate"], {"powerstate": "On"})
+
+    def test_screen_already_off_is_left_alone(self):
+        tv = self.fake_tv()
+        self.state["screenstate"] = {"screenstate": "Off"}
+        tv.start()
+        tv.sync_screen(lambda: False)
+        tv.sync_screen(lambda: True)
+        tv.close()
+        self.assertFalse(
+            any(c.args[:2] == ("POST", "screenstate") for c in tv._call.call_args_list)
+        )
+
+    def test_screen_retries_interrupted_write(self):
+        tv = self.fake_tv()
+        tv.start()
+        interrupted = set()
+
+        def disconnect_once(method, path, data=None):
+            if (
+                path == "screenstate"
+                and method == "POST"
+                and data["screenstate"] not in interrupted
+            ):
+                interrupted.add(data["screenstate"])
+                raise jointspace.TVUnavailable("timeout")
+            return self.request(method, path, data)
+
+        tv._call.side_effect = disconnect_once
+        tv.sync_screen(lambda: False)
+        self.assertEqual(self.state["screenstate"], {"screenstate": "Off"})
+        tv.close()
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+
+    def test_resume_retries_stale_screen_read(self):
+        tv = self.connect()
+        stale = False
+
+        def request(method, path, body):
+            nonlocal stale
+            if stale:
+                stale = False
+                raise http.client.RemoteDisconnected()
+            data = json.loads(body) if body else None
+            reply = self.request(method, path.removeprefix("/6/"), data)
+            return 200, "", json.dumps(reply).encode()
+
+        with patch.object(tv, "_request", side_effect=request):
+            tv.start()
+            tv.sync_screen(lambda: False)
+            tv.sync_screen(lambda: True)
+            self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+            stale = True
+            tv.sync_screen(lambda: False)
+            self.assertEqual(self.state["screenstate"], {"screenstate": "Off"})
+            tv.close()
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+
+    def test_close_restores_screen_after_lost_off_replies(self):
+        tv = self.fake_tv()
+        tv.start()
+
+        def lose_reply(method, path, data=None):
+            reply = self.request(method, path, data)
+            if path == "screenstate" and data == {"screenstate": "Off"}:
+                raise jointspace.TVUnavailable("timeout")
+            return reply
+
+        tv._call.side_effect = lose_reply
+        with self.assertLogs("ledfx.jointspace", level="WARNING"):
+            tv.sync_screen(lambda: False)
+        self.assertEqual(self.state["screenstate"], {"screenstate": "Off"})
+        tv.close()
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+
+    def test_stop_during_screen_read_skips_blanking(self):
+        tv = self.fake_tv()
+        tv.start()
+        stopped = False
+
+        def stop_during_read(method, path, data=None):
+            nonlocal stopped
+            if method == "GET" and path == "screenstate":
+                stopped = True
+            return self.request(method, path, data)
+
+        tv._call.side_effect = stop_during_read
+        tv.sync_screen(lambda: stopped)
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+        tv.close()
+
+    def test_screen_off_refusal_vs_timeout(self):
+        for status in (400, 403, 405, 422, 501, 408):
+            with self.subTest(status=status):
+                tv = self.connect()
+                writes = []
+
+                def request(method, path, body, status=status, writes=writes):
+                    data = json.loads(body) if body else None
+                    if path == "/6/screenstate" and method == "POST":
+                        writes.append(data["screenstate"])
+                        if data["screenstate"] == "Off":
+                            return status, "", b""
+                    reply = self.request(method, path.removeprefix("/6/"), data)
+                    return 200, "", json.dumps(reply).encode()
+
+                with patch.object(tv, "_request", side_effect=request):
+                    tv.start()
+                    with self.assertLogs("ledfx.jointspace", level="WARNING"):
+                        tv.sync_screen(lambda: False)
+                    tv.send(np.ones((4, 3)))
+                    tv.sync_screen(lambda: True)
+                    tv.close()
+                expected = ["Off", "Off", "On"] if status == 408 else ["Off"]
+                self.assertEqual(writes, expected)
+
+    def test_screen_rechecked_after_lost_connection(self):
+        tv = self.fake_tv()
+        tv.start()
+
+        def disconnected(method, path, data=None):
+            if method == "POST":
+                raise jointspace.TVUnavailable("timeout")
+            return self.request(method, path, data)
+
+        tv._call.side_effect = disconnected
+        with self.assertLogs("ledfx.jointspace", level="WARNING"):
+            tv.sync_screen(lambda: False)
+        tv._call.side_effect = self.request
+        tv.sync_screen(lambda: False)
+        self.assertEqual(self.state["screenstate"], {"screenstate": "Off"})
+        tv.close()
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+
+    def test_screen_restored_even_if_ambilight_release_fails(self):
+        tv = self.fake_tv()
+        tv.start()
+        tv.sync_screen(lambda: False)
+
+        def fail_mode(method, path, data=None):
+            if path == "ambilight/mode":
+                raise jointspace.TVUnavailable("timeout")
+            return self.request(method, path, data)
+
+        tv._call.side_effect = fail_mode
+        with self.assertRaises(jointspace.TVUnavailable):
+            tv.close()
+        self.assertEqual(self.state["screenstate"], {"screenstate": "On"})
+        tv._call.reset_mock()
+        tv.sync_screen(lambda: False)
+        tv._call.assert_not_called()
+
+    def test_unsupported_screen_does_not_interrupt_ambilight(self):
+        tv = self.fake_tv()
+        tv.start()
+
+        def no_screen(method, path, data=None):
+            if path == "screenstate":
+                raise jointspace.UnsupportedTV()
+            return self.request(method, path, data)
+
+        tv._call.side_effect = no_screen
+        with self.assertLogs("ledfx.jointspace", level="WARNING"):
+            tv.sync_screen(lambda: False)
+        self.assertEqual(self.state["ambilight/power"], {"power": "On"})
+        self.assertEqual(self.state["ambilight/mode"], {"current": "manual"})
+        tv.send(np.full((4, 3), 42))
+        pixel = self.state["ambilight/cached"]["layer1"]["left"]["0"]
+        self.assertEqual(pixel, {"r": 42, "g": 42, "b": 42})
+        tv.close()
 
     def test_release_retries_stale_connection_once(self):
         tv = self.connect()

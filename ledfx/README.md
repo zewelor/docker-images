@@ -36,8 +36,20 @@ does not authenticate that certificate. Restrict outbound access to the intended
    `own_virtual_id` for effects. The zone order runs clockwise from bottom left.
    Stop the effect and verify the original Ambilight power state before leaving it running.
 
+While LedFx controls Ambilight, the driver turns off just the TV panel using
+JointSPACE `screenstate`. Global pause restores the picture even if LedFx keeps
+sending black frames. Resume blanks it again. Releasing the TV or shutting down
+LedFx restores the picture only if the driver blanked it. A panel that was already
+off stays off. TVs without `screenstate` support can still stream Ambilight.
+
+If the TV stops responding during pause, LedFx retries restoring the picture
+with increasing delays. After a connection loss, the same LedFx device remembers
+a pending restore for the same hostname and IP address until it succeeds or
+LedFx restarts. A rejected blanking request does not trigger a restore.
+
 The driver reads the pairing on connection. After replacing a rejected key,
 restart LedFx to clear a persistent connection error. It leaves standby and
 non-internal modes alone when starting. A lost connection during shutdown or a forced
-termination can prevent restoration. Use the TV remote to return to the normal
-Ambilight style and restore the previous power setting before reconnecting.
+termination can prevent restoration. Use the TV remote to turn the panel back on
+if needed, return to the normal Ambilight style and restore the previous power
+setting before reconnecting.
